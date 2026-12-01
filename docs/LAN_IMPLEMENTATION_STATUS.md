@@ -161,3 +161,11 @@ Lớp này chỉ xác thực dữ liệu đầu vào, **không mở endpoint và
 - GUID `OperationId` và `AppointmentId` yêu cầu đúng định dạng `D`; payload tạo lịch bắt buộc có `createdAt`.
 - Hợp đồng API đã ghi rõ retry cùng OperationId phải giữ nguyên nội dung request body để hash không thay đổi.
 - Thay đổi chỉ tăng độ chặt của parser; chưa có processor ghi SQLite và endpoint POST/PUT/DELETE vẫn trả 501.
+
+
+## Bảo đảm request retry và kiểm tra timestamp
+
+- Outbox lưu JSON request đã serialize một lần, mã hóa bằng DPAPI CurrentUser; worker gửi lại nguyên nội dung này cho mọi lần retry để SHA-256 raw-body không đổi.
+- Cơ sở dữ liệu cũ được nâng cấp thêm cột ProtectedRequestBody; các hàng đợi cũ được chuyển đổi một lần khi claim thao tác, trước khi gửi.
+- Bộ kiểm tra request xác thực timestamp tạo/trả theo đúng định dạng cục bộ hiện workflow đang phát ra (`yyyy-MM-ddTHH:mm:ss`) và timestamp xóa theo ISO-8601 UTC.
+- Đây vẫn là nền tảng kỹ thuật. Chưa có processor giao dịch phía máy chủ, endpoint ghi vẫn khóa HTTP 501 và worker chưa được nối vào ứng dụng.
