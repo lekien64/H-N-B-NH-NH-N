@@ -135,6 +135,50 @@ CREATE TABLE SyncChanges(Sequence INTEGER PRIMARY KEY AUTOINCREMENT, SyncId TEXT
         }
 
         [TestMethod]
+        public void ConcurrentDuplicateOperation_AppliesExactlyOnce()
+        {
+            string operationId = Guid.NewGuid().ToString("D");
+            string body = CreateBody(operationId, AppointmentId);
+            var request = SyncOperationRequest.ParseAndValidate(body, operationId, ClientId);
+
+            var first = System.Threading.Tasks.Task.Run(() => _processor.Apply(request, ClientId));
+            var second = System.Threading.Tasks.Task.Run(() => _processor.Apply(request, ClientId));
+            System.Threading.Tasks.Task.WaitAll(first, second);
+
+            Assert.AreEqual(1, Scalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(1, Scalar("SELECT COUNT(*) FROM SyncOperations"));
+            Assert.AreEqual(1, Scalar("SELECT COUNT(*) FROM SyncChanges"));
+            Assert.AreEqual(1, Scalar("SELECT COUNT(*) FROM AuditLog"));
+            Assert.AreEqual(first.Result.Replayed ^ second.Result.Replayed, true);
+        }
+
+        [TestMethod]
+        public void ReplayedDelete_ReturnsStoredResultWithoutRecreatingRows()
+        {
+            string createId = Guid.NewGuid().ToString("D");
+            var create = SyncOperationRequest.ParseAndValidate(
+                CreateBody(createId, AppointmentId), createId, ClientId);
+            _processor.Apply(create, ClientId);
+
+            string deleteId = Guid.NewGuid().ToString("D");
+            var delete = SyncOperationRequest.ParseAndValidate(OperationBody(deleteId, AppointmentId,
+                "DeleteAppointment", 1, new {
+                    syncId = AppointmentId, deletedAt = DateTime.UtcNow.ToString("o"),
+                    expectedRowVersion = 1
+                }), deleteId, ClientId);
+
+            var first = _processor.Apply(delete, ClientId);
+            var replay = _processor.Apply(delete, ClientId);
+
+            Assert.IsFalse(first.Replayed);
+            Assert.IsTrue(replay.Replayed);
+            Assert.AreEqual(0, Scalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(1, Scalar("SELECT COUNT(*) FROM SyncTombstones"));
+            Assert.AreEqual(2, Scalar("SELECT COUNT(*) FROM SyncChanges"));
+            Assert.AreEqual(2, Scalar("SELECT COUNT(*) FROM SyncOperations"));
+        }
+
+        [TestMethod]
         public void StaleRowVersion_IsRejectedWithoutChangingAppointment()
         {
             string createId = Guid.NewGuid().ToString("D");
