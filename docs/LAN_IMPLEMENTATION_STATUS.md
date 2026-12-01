@@ -139,3 +139,17 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 Đã bổ sung `docs/SYNC_OPERATION_API_CONTRACT.md` làm hợp đồng cho endpoint `POST /api/v1/sync/operations`. Tài liệu chốt cấu trúc request hiện worker gửi, quy tắc idempotency, kiểm tra ClientId theo token, RowVersion cho tạo/đổi/trả/xóa, tombstone, mã phản hồi và ranh giới transaction.
 
 Đây mới là đặc tả để tránh viết lệch giao thức giữa worker và máy chủ. **Chưa có processor thực thi và endpoint ghi vẫn trả HTTP 501; Worker chưa được bật.** Các bài kiểm thử tích hợp bằng dữ liệu giả lập là điều kiện bắt buộc trước khi mở khóa.
+
+
+## Bộ kiểm tra request thao tác đồng bộ (chưa áp dụng ghi dữ liệu)
+
+Đã thêm `LanSync/SyncOperationRequest.cs` để phân tích và kiểm tra chặt request theo đúng định dạng hiện tại của OfflineSyncWorker:
+
+- Giới hạn body 256 KB và giới hạn độ sâu JSON.
+- Kiểm tra GUID OperationId/AppointmentId, Idempotency-Key trùng OperationId.
+- Đối chiếu ClientId trong body với ClientId lấy từ token đã xác thực.
+- Chỉ chấp nhận 4 loại thao tác đã định nghĩa.
+- Kiểm tra ngày theo yyyy-MM-dd, trạng thái tạo/trả lịch và RowVersion kỳ vọng.
+- Kiểm tra SyncId trong payload trùng AppointmentId.
+
+Lớp này chỉ xác thực dữ liệu đầu vào, **không mở endpoint và không ghi cơ sở dữ liệu**. Cần kiểm thử đơn vị cho request hợp lệ, thiếu trường, sai kiểu, sai ClientId, sai Idempotency-Key và RowVersion không liên tục trước khi nối vào processor giao dịch.
