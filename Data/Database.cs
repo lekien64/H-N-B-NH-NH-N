@@ -97,6 +97,50 @@ CREATE TABLE IF NOT EXISTS AuditLog(
                         cmd.ExecuteNonQuery();
                     }
                 }
+
+                // SQLite integer Id is local to each database; SyncId is the cross-machine identity.
+                if (!ColumnExists(c, "Appointments", "SyncId"))
+                {
+                    using (var cmd = c.CreateCommand())
+                    {
+                        cmd.CommandText = "ALTER TABLE Appointments ADD COLUMN SyncId TEXT NULL";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+
+                if (!ColumnExists(c, "Appointments", "RowVersion"))
+                {
+                    using (var cmd = c.CreateCommand())
+                    {
+                        cmd.CommandText = "ALTER TABLE Appointments ADD COLUMN RowVersion INTEGER NOT NULL DEFAULT 1";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+
+                var missingSyncIds = new System.Collections.Generic.List<long>();
+                using (var find = c.CreateCommand())
+                {
+                    find.CommandText = "SELECT Id FROM Appointments WHERE SyncId IS NULL OR TRIM(SyncId)=''";
+                    using (var reader = find.ExecuteReader())
+                        while (reader.Read()) missingSyncIds.Add(Convert.ToInt64(reader[0]));
+                }
+
+                foreach (long appointmentId in missingSyncIds)
+                {
+                    using (var update = c.CreateCommand())
+                    {
+                        update.CommandText = "UPDATE Appointments SET SyncId=@syncId WHERE Id=@id AND (SyncId IS NULL OR TRIM(SyncId)='')";
+                        update.Parameters.AddWithValue("@syncId", Guid.NewGuid().ToString("D"));
+                        update.Parameters.AddWithValue("@id", appointmentId);
+                        update.ExecuteNonQuery();
+                    }
+                }
+
+                using (var index = c.CreateCommand())
+                {
+                    index.CommandText = "CREATE UNIQUE INDEX IF NOT EXISTS UX_Appointments_SyncId ON Appointments(SyncId)";
+                    index.ExecuteNonQuery();
+                }
             }
         }
 
@@ -239,7 +283,7 @@ AND (@e = '' OR ExamCode = @e)";
                 c.Open();
                 using (var cmd = c.CreateCommand())
                 {
-                    cmd.CommandText = @"SELECT Id, PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus, AppointmentDate, Shift, Status, CreatedAt
+                    cmd.CommandText = @"SELECT Id, SyncId, RowVersion, PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus, AppointmentDate, Shift, Status, CreatedAt
 FROM Appointments WHERE PatientCode=@p AND ExamCode=@e AND Status='Đã hẹn' ORDER BY Id DESC LIMIT 1";
                     cmd.Parameters.AddWithValue("@p", patientCode ?? "");
                     cmd.Parameters.AddWithValue("@e", receiptCode ?? "");
@@ -249,6 +293,8 @@ FROM Appointments WHERE PatientCode=@p AND ExamCode=@e AND Status='Đã hẹn' O
                         return new Appointment
                         {
                             Id = Convert.ToInt64(reader["Id"]),
+                            SyncId = Convert.ToString(reader["SyncId"]),
+                            RowVersion = Convert.ToInt64(reader["RowVersion"]),
                             PatientCode = Convert.ToString(reader["PatientCode"]),
                             PatientName = Convert.ToString(reader["PatientName"]),
                             Department = Convert.ToString(reader["Department"]),
@@ -272,7 +318,7 @@ FROM Appointments WHERE PatientCode=@p AND ExamCode=@e AND Status='Đã hẹn' O
                 c.Open();
                 using (var cmd = c.CreateCommand())
                 {
-                    cmd.CommandText = @"SELECT Id, PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus, AppointmentDate, Shift, Status, CreatedAt
+                    cmd.CommandText = @"SELECT Id, SyncId, RowVersion, PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus, AppointmentDate, Shift, Status, CreatedAt
 FROM Appointments WHERE PatientCode=@p AND ExamCode=@e ORDER BY Id DESC LIMIT 1";
                     cmd.Parameters.AddWithValue("@p", patientCode ?? "");
                     cmd.Parameters.AddWithValue("@e", receiptCode ?? "");
@@ -282,6 +328,8 @@ FROM Appointments WHERE PatientCode=@p AND ExamCode=@e ORDER BY Id DESC LIMIT 1"
                         return new Appointment
                         {
                             Id = Convert.ToInt64(reader["Id"]),
+                            SyncId = Convert.ToString(reader["SyncId"]),
+                            RowVersion = Convert.ToInt64(reader["RowVersion"]),
                             PatientCode = Convert.ToString(reader["PatientCode"]),
                             PatientName = Convert.ToString(reader["PatientName"]),
                             Department = Convert.ToString(reader["Department"]),
@@ -315,17 +363,20 @@ FROM Appointments WHERE PatientCode=@p AND ExamCode=@e ORDER BY Id DESC LIMIT 1"
                     cmd.CommandText = @"
 INSERT INTO Appointments
 (
-    PatientCode, PatientName, Department,
+    SyncId, PatientCode, PatientName, Department,
     ExamCode, ServiceName, InjectionStatus, AppointmentDate,
-    Shift, Status, CreatedAt
+    Shift, Status, CreatedAt, RowVersion
 )
 VALUES
 (
-    @p, @n, @department,
+    @syncId, @p, @n, @department,
     @e, @s, @injection, @d,
-    @h, 'Đã hẹn', @now
+    @h, 'Đã hẹn', @now, 1
 )";
 
+                    if (string.IsNullOrWhiteSpace(a.SyncId))
+                        a.SyncId = Guid.NewGuid().ToString("D");
+                    cmd.Parameters.AddWithValue("@syncId", a.SyncId);
                     cmd.Parameters.AddWithValue("@p", a.PatientCode ?? "");
                     cmd.Parameters.AddWithValue("@n", a.PatientName ?? "");
                     cmd.Parameters.AddWithValue("@department", a.Department ?? "");
@@ -486,7 +537,7 @@ ORDER BY
                 {
                     cmd.Transaction = tx;
                     cmd.CommandText = @"UPDATE Appointments
-SET AppointmentDate=@date, Shift=@shift
+SET AppointmentDate=@date, Shift=@shift, RowVersion=RowVersion+1
 WHERE Id=@id AND Status='Đã hẹn'";
                     cmd.Parameters.AddWithValue("@date", appointmentDate.Date.ToString("yyyy-MM-dd"));
                     cmd.Parameters.AddWithValue("@shift", shift ?? "");
@@ -662,7 +713,8 @@ VALUES(@id, 'Đổi lịch', @now, @note)";
                     cmd.CommandText = @"
 UPDATE Appointments
 SET Status = 'Đã trả lịch',
-    ReturnedAt = @now
+    ReturnedAt = @now,
+    RowVersion = RowVersion + 1
 WHERE Id = @id
 AND Status = 'Đã hẹn'";
 
