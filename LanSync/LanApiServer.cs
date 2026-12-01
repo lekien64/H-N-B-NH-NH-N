@@ -82,7 +82,11 @@ namespace PatientAppointmentManager.LanSync
                 }
 
                 string path = (context.Request.Url.AbsolutePath ?? "").TrimEnd('/');
-                if (path.EndsWith("/health", StringComparison.OrdinalIgnoreCase)
+                string apiBase = new Uri(_options.HttpsPrefix).AbsolutePath.TrimEnd('/');
+                string healthPath = apiBase + "/health";
+                string appointmentsPath = apiBase + "/appointments";
+
+                if (string.Equals(path, healthPath, StringComparison.OrdinalIgnoreCase)
                     && context.Request.HttpMethod == "GET")
                 {
                     WriteJson(context.Response, 200, new
@@ -94,7 +98,7 @@ namespace PatientAppointmentManager.LanSync
                     return;
                 }
 
-                if (path.EndsWith("/appointments", StringComparison.OrdinalIgnoreCase)
+                if (string.Equals(path, appointmentsPath, StringComparison.OrdinalIgnoreCase)
                     && context.Request.HttpMethod == "GET")
                 {
                     if (_options.Role != "scheduler" && _options.Role != "returner" && _options.Role != "admin")
@@ -103,8 +107,15 @@ namespace PatientAppointmentManager.LanSync
                         return;
                     }
 
-                    DateTime from = ReadDate(context.Request.QueryString["from"], DateTime.Today.AddDays(-30));
-                    DateTime to = ReadDate(context.Request.QueryString["to"], DateTime.Today.AddDays(90));
+                    DateTime from;
+                    DateTime to;
+                    if (!TryReadDate(context.Request.QueryString["from"], DateTime.Today.AddDays(-30), out from)
+                        || !TryReadDate(context.Request.QueryString["to"], DateTime.Today.AddDays(90), out to))
+                    {
+                        WriteJson(context.Response, 400, new { error = "invalid_date_format", expected = "yyyy-MM-dd" });
+                        return;
+                    }
+
                     if (to < from || (to - from).TotalDays > 366)
                     {
                         WriteJson(context.Response, 400, new { error = "invalid_date_range" });
@@ -175,11 +186,24 @@ namespace PatientAppointmentManager.LanSync
             return diff == 0;
         }
 
-        private static DateTime ReadDate(string value, DateTime fallback)
+        private static bool TryReadDate(string value, DateTime fallback, out DateTime result)
         {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                result = fallback.Date;
+                return true;
+            }
+
             DateTime parsed;
-            return DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out parsed) ? parsed.Date : fallback.Date;
+            if (!DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out parsed))
+            {
+                result = DateTime.MinValue;
+                return false;
+            }
+
+            result = parsed.Date;
+            return true;
         }
 
         private void WriteJson(HttpListenerResponse response, int statusCode, object value)
