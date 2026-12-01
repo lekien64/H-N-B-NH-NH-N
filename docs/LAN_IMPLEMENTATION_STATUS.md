@@ -33,7 +33,8 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Thêm mô hình thao tác tạo lịch/đổi lịch/trả hẹn và trạng thái hàng đợi.
 - Chuyển bảng Outbox và SyncConflicts vào chính `appointments.db`; payload được mã hóa bằng DPAPI CurrentUser.
 - Lưu `ClientId` ổn định theo từng bản cài đặt trong `SyncClientIdentity`.
-- Thao tác tạo lịch, đổi lịch và trả hẹn hiện ghi Outbox trong cùng transaction SQLite với thay đổi lịch.
+- Thao tác tạo lịch, đổi lịch, trả hẹn và xóa một lịch đơn lẻ hiện ghi Outbox trong cùng transaction SQLite với thay đổi lịch.
+- Xóa một lịch đơn lẻ tạo thao tác DeleteAppointment có SyncId và RowVersion kỳ vọng trước khi xóa bản ghi cục bộ; phía máy chủ cần triển khai tombstone thay vì xóa vật lý để bảo toàn chống ghi trùng.
 - Thêm worker gửi tuần tự, giữ OperationId khi retry, lưu HTTP 409 thành xung đột.
 - Thêm khôi phục thao tác đang gửi sau khi ứng dụng đóng đột ngột.
 - Chi tiết: `docs/OFFLINE_FIRST_IMPLEMENTATION.md`.
@@ -50,4 +51,5 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Tạo unique index cho `SyncId`.
 - Lịch mới được cấp GUID ngay khi ghi; thao tác đổi lịch và trả hẹn tăng `RowVersion`.
 
-**Giới hạn hiện tại:** Outbox đã được ghi nguyên tử cùng thao tác tạo/đổi/trả lịch, nhưng chưa có API ghi phía máy chủ, xác thực riêng từng ClientId, giao diện trạng thái/xung đột hoặc cấu hình bật worker. Worker vẫn chưa được bật. Chưa có kiểm thử tích hợp hai máy Windows 7/11. Không sử dụng để vận hành.
+**Giới hạn hiện tại:** Outbox đã được ghi nguyên tử cùng thao tác tạo/đổi/trả/xóa một lịch đơn lẻ, nhưng chưa có API ghi phía máy chủ, xác thực riêng từng ClientId, giao diện trạng thái/xung đột hoặc cấu hình bật worker. Worker vẫn chưa được bật. Xóa hàng loạt hiện vẫn là thao tác dọn dữ liệu cục bộ, chưa phát sinh sự kiện xóa đồng bộ; không dùng chức năng này khi đã kết nối nhiều máy cho đến khi có quy trình dọn dữ liệu toàn hệ thống an toàn.
+- Chưa có kiểm thử tích hợp hai máy Windows 7/11. Không sử dụng để vận hành.
