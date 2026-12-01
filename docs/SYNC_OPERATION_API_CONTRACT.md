@@ -44,6 +44,7 @@ Quy tắc chung:
 Payload bắt buộc:
 
 - `syncId`: phải bằng appointmentId.
+- `createdAt`: thời điểm tạo lịch, bắt buộc có giá trị không rỗng.
 - `patientCode`, `patientName`, `department`, `examCode`, `serviceName`, `injectionStatus`.
 - `appointmentDate`: `yyyy-MM-dd`.
 - `shift`.
@@ -115,7 +116,7 @@ Không đưa tên bệnh nhân, mã bệnh nhân, payload, token hoặc exceptio
 ## 4. Trình tự transaction bắt buộc
 
 1. Xác thực Bearer token và lấy ClientId thực.
-2. Kiểm tra kích thước, JSON, operationId, header và ClientId body.
+2. Kiểm tra kích thước, JSON, GUID dạng D, header và ClientId body; tính SHA-256 trên nguyên văn UTF-8 request body làm RequestHash (retry phải giữ nguyên nội dung body).
 3. Bắt đầu transaction ghi.
 4. Tra SyncOperations theo OperationId:
    - Đã có và RequestHash giống: trả ResponseJson đã lưu, không áp dụng lần hai.
