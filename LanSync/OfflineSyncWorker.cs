@@ -56,7 +56,9 @@ namespace PatientAppointmentManager.LanSync
                                 string responseBody=await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                                 if (response.StatusCode==HttpStatusCode.Conflict) {
                                     _store.MarkConflict(op.OperationId,op.AppointmentId,"Dữ liệu máy chủ đã thay đổi; cần người dùng xử lý.",responseBody);
-                                    continue;
+                                    // Stop the queue at the first conflict. Later operations may target
+                                    // the same appointment and must not overtake an unresolved change.
+                                    break;
                                 }
                                 if (response.IsSuccessStatusCode) { _store.MarkSynced(op.OperationId); completed++; continue; }
                                 if ((int)response.StatusCode>=500 || response.StatusCode==HttpStatusCode.RequestTimeout
