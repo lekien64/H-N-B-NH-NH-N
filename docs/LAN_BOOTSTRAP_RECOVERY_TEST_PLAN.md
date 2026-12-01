@@ -1,0 +1,87 @@
+# Kế hoạch kiểm thử phục hồi bootstrap sau sự cố tiến trình
+
+## Phạm vi
+
+Tài liệu này là kế hoạch kiểm thử bổ sung cho `SyncBootstrapStagingImporter.Activate`. Đây không phải bằng chứng rằng hard-crash recovery đã đạt. Chỉ dùng database và snapshot giả lập, trong máy ảo hoặc máy thử nghiệm có thể khôi phục.
+
+Không chạy thử bằng database bệnh nhân thật. Không thực hiện thử nghiệm mất điện trên máy đang vận hành.
+
+## Phân biệt các mức bằng chứng
+
+| Mức | Phép thử | Điều có thể kết luận |
+|---|---|---|
+| A | Exception có kiểm soát trong transaction | Transaction rollback khi tiến trình còn hoạt động |
+| B | Sao chép backup sang database khác, integrity_check | Backup có thể đọc và khôi phục ở cấp SQLite |
+| C | Buộc dừng tiến trình khi transaction thực sự đang mở | SQLite recovery sau process crash tại điểm đã quan sát |
+| D | Tắt nguồn máy ảo/host khi transaction đang commit | Hành vi sau power-loss trong môi trường cụ thể đã thử |
+
+CI hiện đạt A và B. C và D chưa được thực hiện. Không dùng kết quả A/B để tuyên bố C/D đạt.
+
+## Chuẩn bị môi trường
+
+1. Dùng Windows 7 SP1 x64 và Windows 11 riêng biệt; ghi rõ phiên bản Windows, SQLite/System.Data.SQLite, loại ổ đĩa và filesystem.
+2. Tạo VM snapshot trước mỗi lượt thử. Không dùng máy làm việc hoặc máy lưu dữ liệu thật.
+3. Tạo database live giả có một bản ghi đánh dấu `RecoveryMarker`, một số lịch giả và schema đầy đủ.
+4. Tạo snapshot bootstrap giả có appointment và tombstone; ghi lại snapshotId, watermark, số lượng và checksum.
+5. Xác minh staging ở trạng thái `Validated`, database live chưa có `SyncBootstrapState` và chưa có dữ liệu snapshot.
+6. Ghi nhận đường dẫn live DB, staging DB, backup dự kiến và tất cả sidecar liên quan: `-journal`, `-wal`, `-shm`.
+7. Đảm bảo thư mục chứa database và backup chỉ cho tài khoản thử nghiệm truy cập. Backup có thể chứa toàn bộ dữ liệu, vì vậy không đưa ra thư mục chia sẻ hoặc cloud.
+
+## Kiểm thử C: process crash
+
+Chỉ công nhận lượt thử nếu có bằng chứng tiến trình bị kết thúc khi transaction activation còn đang mở, không phải trước transaction hoặc sau khi commit xong.
+
+1. Dùng một tiến trình con riêng để gọi importer thật trên database giả. Không thêm cờ debug, sleep, callback hoặc failpoint vào mã production.
+2. Dùng công cụ quan sát bên ngoài để ghi lại PID, thời điểm bắt đầu Activate, thời điểm transaction/journal xuất hiện và thời điểm tiến trình bị kết thúc.
+3. Kết thúc tiến trình con ngay khi đã xác nhận transaction còn mở. Nếu không quan sát được cửa sổ transaction, đánh dấu lượt thử là *không hợp lệ*, không tính là pass.
+4. Mở database bằng một tiến trình/kết nối mới, không tái sử dụng connection của tiến trình bị dừng.
+5. Chạy `PRAGMA integrity_check` trên live DB và staging DB.
+6. Kiểm tra tính toàn vẹn all-or-none của live DB:
+   - **Trạng thái trước activation:** không có appointment/tombstone snapshot, không có cursor mới, không có `SyncBootstrapState=Ready`; `RecoveryMarker` còn nguyên.
+   - **Trạng thái sau activation:** có đủ appointments và tombstones theo snapshot, cursor bằng watermark, bootstrap state là Ready, staging là Activated; `RecoveryMarker` còn nguyên.
+   - Bất kỳ trạng thái trộn lẫn nào, thiếu marker, integrity_check khác `ok`, hoặc database không mở được đều là FAIL.
+7. Ghi lại trạng thái staging, backup và sidecar sau recovery. Không tự xóa journal/WAL/SHM bằng tay trước khi SQLite có cơ hội recovery.
+
+Nếu không thể chứng minh tiến trình bị dừng trong lúc transaction còn mở, không được báo hard-crash test thành công. Có thể cần một harness thử nghiệm riêng có cơ chế điều phối bên ngoài; không thêm test hook vào production chỉ để làm chậm transaction.
+
+## Kiểm thử D: power-loss trong VM
+
+1. Chỉ thực hiện sau khi kiểm thử C đã có kết quả và VM snapshot có thể phục hồi.
+2. Lặp lại trên VM dùng database giả, chủ động ngắt nguồn VM tại thời điểm commit đã được quan sát.
+3. Sau khi khởi động lại, không sửa/xóa sidecar. Mở database bằng SQLite và chạy `PRAGMA integrity_check`.
+4. Áp dụng cùng tiêu chí all-or-none ở kiểm thử C.
+5. Lặp lại nhiều lần và ghi nhận filesystem, virtual disk controller, cache/write-through settings và thời điểm ngắt.
+6. Kết quả chỉ áp dụng cho cấu hình VM đã thử. Không suy rộng thành bảo đảm cho mọi ổ đĩa, filesystem hoặc mất điện vật lý.
+
+## Kiểm thử backup và quyền truy cập
+
+- Trước mỗi activation, xác nhận backup được tạo với tên duy nhất và không ghi đè backup cũ.
+- Xác nhận backup vượt `PRAGMA integrity_check`.
+- Khôi phục backup vào database mới, tách biệt; không ghi đè live DB đang mở.
+- Xác nhận bản phục hồi có `RecoveryMarker`, không chứa snapshot mới, và integrity_check trả `ok`.
+- Xác nhận người dùng Windows không được cấp quyền không thể đọc backup. Kiểm tra quyền kế thừa từ thư mục cha.
+- Kiểm tra các file backup cũ không bị tự xóa; hiện chưa có retention/restore UI.
+
+## Biên bản cho mỗi lượt thử
+
+Ghi tối thiểu:
+- OS/build, kiến trúc, SQLite/System.Data.SQLite version.
+- Filesystem và loại đĩa/VM storage.
+- Commit SHA và test snapshotId.
+- Live/staging/backup paths (chỉ đường dẫn test, không chứa thông tin nhạy cảm).
+- PID, mốc thời gian và bằng chứng transaction đang mở khi kill/power-off.
+- Kết quả integrity_check của live, staging và recovery copy.
+- Số appointment/tombstone, cursor, bootstrap state, staging state trước/sau.
+- Sidecar tồn tại sau recovery.
+- Kết luận PASS/FAIL/INVALID và người thực hiện.
+
+## Cổng an toàn sau kiểm thử
+
+Cho đến khi có kết quả C trên cả Windows 7 và Windows 11, cùng quy trình backup/restore được duyệt:
+- Giữ `_writeApiEnabled = false`.
+- Không tự khởi động `OfflineSyncWorker`.
+- Không nối `SyncChangeApplier` vào UI hoặc worker.
+- Không bật đồng bộ hai chiều và không merge nhánh LAN vào nhánh phát hành.
+- Không dùng dữ liệu bệnh nhân thật.
+
+Ngay cả khi C đạt, D và kiểm thử filesystem/phần cứng vẫn là phạm vi riêng; không tuyên bố bảo đảm trước mất điện hoặc hỏng thiết bị chỉ từ process-crash test.
