@@ -220,3 +220,24 @@ Workflow Windows đã được bổ sung bước chạy test. Mã kiểm thử �
 - Cursor không dựa trên thời gian máy khách, tránh bỏ sót thay đổi do lệch đồng hồ.
 
 **Chưa hoàn tất đồng bộ hai chiều:** Chưa có client pull worker, chưa có cơ chế áp dụng snapshot vào SQLite cục bộ mà không phát sinh Outbox, chưa có lưu cursor bền vững hoặc xử lý lịch đã chỉnh sửa offline. API đọc change feed mới là một nửa đường đi. Không bật Worker và không dùng vận hành nhiều máy ở giai đoạn này.
+
+
+## Cập nhật phục hồi bootstrap sau CI #202
+
+Commit `b87e2ae` đã được GitHub Actions xác nhận **success** (run #202). Bộ test mới kiểm tra tình huống lỗi ở pha chép tombstone sau khi appointment đã được chép:
+
+- Transaction rollback: kết nối mới không nhìn thấy appointment chép dở, cursor hoặc `SyncBootstrapState`.
+- Staging vẫn giữ trạng thái `Validated`, có thể retry cùng snapshot sau khi sửa nguyên nhân lỗi.
+- Backup trước lần kích hoạt lỗi vẫn tồn tại và vượt `PRAGMA integrity_check`.
+- Retry thành công ghi đủ appointment, tombstone, cursor bằng watermark, trạng thái `Ready` và staging `Activated`.
+
+### Giới hạn backup và phục hồi còn mở
+
+- Backup được tạo bằng SQLite online backup API trước khi bắt đầu thay đổi database chính; file có tên duy nhất dạng `.prebootstrap-<UTC>-<GUID>.bak` nằm cạnh database chính.
+- Backup được mở ReadOnly và chỉ tiếp tục nếu `PRAGMA integrity_check` trả về `ok`. Nếu tạo/kiểm tra backup thất bại, activation dừng trước khi sửa database chính.
+- Backup là bản sao toàn bộ database, có thể chứa dữ liệu bệnh nhân. Cần bảo vệ quyền truy cập thư mục, không gửi backup lên nơi lưu trữ không được phê duyệt và chỉ dùng dữ liệu giả trong kiểm thử.
+- Mỗi lần thử activation tạo một backup mới. Hiện chưa có chính sách retention, dọn backup tự động hoặc giao diện khôi phục; không tự xóa các file này.
+- Chưa có kiểm thử tiến trình bị kill/mất điện đúng thời điểm commit, phục hồi sau crash trên Windows 7/11, hoặc xác minh filesystem/phần cứng thực tế. Rollback test hiện tại chỉ chứng minh xử lý exception trong tiến trình, không chứng minh hard-crash recovery.
+- Việc ép `journal_mode=DELETE` và `synchronous=FULL` là điều kiện kỹ thuật cần thiết cho transaction ATTACH kiểu rollback-journal, không phải bảo đảm tuyệt đối trước lỗi thiết bị lưu trữ hay filesystem.
+
+**Cổng còn mở:** hoàn thiện kiểm thử hard-crash/recovery trên môi trường Windows có dữ liệu giả; quy trình restore được kiểm soát; chính sách bảo vệ và retention backup; sau đó mới chuyển sang HTTP pull client. Không bật API ghi, không tự khởi động worker và không nối applier/UI.
