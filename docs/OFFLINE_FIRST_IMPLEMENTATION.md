@@ -28,3 +28,14 @@ Worker dự kiến gọi POST /api/v1/sync/operations qua HTTPS. Endpoint này c
 Commit hiện đã nối các hàm nghiệp vụ tạo/đổi/trả lịch với Outbox nguyên tử. Tuy vậy, đây chưa phải Offline-first hoàn chỉnh: chưa có API ghi máy chủ, xác thực theo từng ClientId, cấu hình worker, UI trạng thái/xung đột, đồng bộ danh sách từ máy chủ hoặc kiểm thử tích hợp Windows 7/11. Ứng dụng chưa tự đồng bộ khi có mạng và chưa được bật sử dụng thực tế.
 
 Chỉ thử bằng dữ liệu giả lập. Cần IT bệnh viện phê duyệt lưu trữ cục bộ, chứng thư HTTPS và chính sách bảo vệ dữ liệu trước khi triển khai dữ liệu thật.
+
+
+## Quy tắc quyền dữ liệu đã chốt cho mô hình nhiều máy
+
+- Mọi máy khách ngang quyền đối với lịch: được tạo, đổi, trả hẹn và xóa từng lịch đơn lẻ. Các thao tác phải được máy chủ tiếp nhận và đồng bộ tới các máy khác.
+- Máy chủ giữ dữ liệu lịch chính thức; máy khách không truy cập trực tiếp tệp SQLite của máy chủ.
+- Xóa toàn bộ lịch chỉ được thực hiện từ giao diện quản trị chạy trực tiếp trên máy chủ. Máy khách không được gọi API để xóa toàn bộ.
+- Máy chủ bắt buộc yêu cầu mật khẩu `0000` và một bước xác nhận cuối cùng hiển thị số lượng lịch sắp xóa. Nhập sai hoặc hủy thì không thay đổi dữ liệu.
+- Mật khẩu phải được kiểm tra tại máy chủ, không chỉ dựa vào việc ẩn nút trên máy khách; cần giới hạn thử sai và không ghi mật khẩu vào nhật ký.
+
+Đây là yêu cầu thiết kế đã thống nhất, chưa phải chức năng đã có. Chưa bật đồng bộ thật hoặc phát hành cho đến khi API và kiểm thử an toàn hoàn tất.
