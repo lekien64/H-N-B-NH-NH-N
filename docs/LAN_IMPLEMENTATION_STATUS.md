@@ -66,3 +66,15 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Mật khẩu `0000` là yêu cầu vận hành đã chọn nhưng có độ mạnh thấp; cần giới hạn số lần thử, không ghi mật khẩu vào log và chỉ cho phép thao tác từ phiên quản trị cục bộ trên máy chủ.
 
 **Trạng thái:** Đây là đặc tả đã chốt, chưa phải chức năng đã triển khai. API ghi, quản lý quyền và luồng xóa toàn bộ vẫn phải được phát triển và kiểm thử bằng dữ liệu giả lập trước khi bật Worker.
+
+
+## Chuẩn bị cấu trúc dữ liệu phía máy chủ
+
+Đã thêm các bảng nền tảng vào khởi tạo SQLite:
+
+- `SyncClients`: danh sách máy khách, hash token, trạng thái thu hồi và thời điểm hoạt động. Token gốc không được lưu trong bảng.
+- `SyncOperations`: khóa OperationId, mã máy khách, mã lịch, loại thao tác, hash yêu cầu và phản hồi đã áp dụng để chuẩn bị chống ghi trùng.
+- `SyncTombstones`: lưu dấu xóa cùng RowVersion để ngăn thao tác cũ làm sống lại lịch đã xóa.
+- `SyncAdminAudit`: nhật ký thao tác quản trị tại máy chủ, gồm số bản ghi bị ảnh hưởng.
+
+**Giới hạn:** Hiện mới tạo schema. Chưa có code xác thực token theo từng máy, chưa ghi/đọc các bảng này trong giao dịch API, chưa có endpoint đồng bộ ghi và chưa có giao diện quản trị xóa toàn bộ. Không được coi đây là chức năng đồng bộ đã hoạt động.
