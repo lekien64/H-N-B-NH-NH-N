@@ -123,3 +123,12 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - API POST/PUT/DELETE vẫn trả HTTP 501, không có đường ghi dữ liệu mới được bật.
 
 **Lưu ý:** Đây là thay đổi lớp API, chưa nối máy chủ vào vòng đời ứng dụng, chưa có giao diện ghép đôi và chưa chuyển danh sách lịch trên giao diện sang API. Khi khởi tạo chế độ registry, ứng dụng phải gọi `Database.Initialize()` trước để bảo đảm schema tồn tại. Chưa coi tính năng LAN là sẵn sàng triển khai.
+
+
+## Bảo vệ thứ tự Outbox khi gặp xung đột
+
+- Worker gửi tuần tự theo Sequence.
+- Khi máy chủ trả HTTP 409, thao tác hiện tại được chuyển sang trạng thái Conflict và worker dừng lượt đồng bộ ngay tại đó.
+- Các thao tác đứng sau không được gửi vượt qua xung đột chưa xử lý. Đây là lựa chọn bảo thủ để tránh thao tác đổi lịch/trả hẹn/xóa lịch sau đó làm sai thứ tự nghiệp vụ.
+- Sau khi có giao diện xử lý xung đột và quy trình tiếp tục đồng bộ, worker mới được phép chạy lại.
+- Đây chưa phải bộ xử lý xung đột hoàn chỉnh; API ghi phía máy chủ vẫn chưa bật.
