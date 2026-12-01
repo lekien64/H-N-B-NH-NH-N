@@ -169,13 +169,13 @@ VALUES(@operation,@client,@appointment,1,@payload,@created,0)";
         {
             return new JavaScriptSerializer().Serialize(new {
                 sequence = sequence, syncId = syncId, changeType = "upsert", rowVersion = version,
-                snapshot = new {
+                snapshot = new JavaScriptSerializer().Serialize(new {
                     PatientCode = "BN001", PatientName = "BENH NHAN GIA",
                     Department = "Khoa Chan Doan", ExamCode = "CT01", ServiceName = "Chup CLVT",
                     InjectionStatus = "Khong tiem", AppointmentDate = date, Shift = shift,
                     Status = "Đã hẹn", CreatedAt = "2026-12-01T08:00:00",
                     ReturnedAt = (string)null, SyncId = syncId, RowVersion = version
-                }
+                })
             });
         }
 
@@ -183,10 +183,10 @@ VALUES(@operation,@client,@appointment,1,@payload,@created,0)";
         {
             return new JavaScriptSerializer().Serialize(new {
                 sequence = sequence, syncId = syncId, changeType = "delete", rowVersion = version,
-                snapshot = new {
+                snapshot = new JavaScriptSerializer().Serialize(new {
                     syncId = syncId, deleted = true, rowVersion = version,
                     deletedAtUtc = DateTime.UtcNow.ToString("o")
-                }
+                })
             });
         }
 
