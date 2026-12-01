@@ -126,7 +126,7 @@ namespace PatientAppointmentManager.Tests
         }
 
         [TestMethod]
-        public void Activate_RefusesWalModeAndCreatesBackupBeforeAnyLiveMutation()
+        public void Activate_ConvertsWalToRollbackJournalAndCreatesVerifiedBackup()
         {
             var importer = new SyncBootstrapStagingImporter(_connectionString);
             importer.Import(Snapshot(12, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
@@ -142,6 +142,47 @@ namespace PatientAppointmentManager.Tests
             SyncBootstrapImportResult result = importer.Activate(_liveConnectionString, "https://server.example/api/v1/");
             Assert.AreEqual("delete", LiveText("PRAGMA journal_mode").ToLowerInvariant());
             Assert.IsTrue(File.Exists(result.BackupPath));
+        }
+
+        [TestMethod]
+        public void Activate_RollsBackPartialCopyWhenTombstoneInsertFails()
+        {
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(12, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
+            CreateEmptyLiveDatabase();
+
+            // Force the second copy phase to fail after the appointment INSERT has run.
+            using (var connection = new SQLiteConnection(_liveConnectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = @"
+DROP TABLE SyncTombstones;
+CREATE TABLE SyncTombstones(
+ SyncId TEXT PRIMARY KEY, DeletedAtUtc TEXT NOT NULL, RowVersion INTEGER NOT NULL,
+ DeletedByClientId TEXT NOT NULL CHECK(0));";
+                command.ExecuteNonQuery();
+            }
+
+            Assert.ThrowsException<SQLiteException>(() =>
+                importer.Activate(_liveConnectionString, "https://server.example/api/v1/"));
+
+            // Fresh connections must see no partial copy or cursor; staging stays retryable.
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='SyncPullState'"));
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='SyncBootstrapState'"));
+            Assert.AreEqual("Validated", Text("SELECT State FROM BootstrapStageInfo"));
+
+            string[] backups = Directory.GetFiles(Path.GetDirectoryName(_livePath),
+                Path.GetFileName(_livePath) + ".prebootstrap-*.bak");
+            Assert.AreEqual(1, backups.Length);
+            using (var backup = new SQLiteConnection("Data Source=" + backups[0] + ";Version=3;Read Only=True;"))
+            using (var check = backup.CreateCommand())
+            {
+                backup.Open();
+                check.CommandText = "PRAGMA integrity_check";
+                Assert.AreEqual("ok", Convert.ToString(check.ExecuteScalar()));
+            }
         }
 
         [TestMethod]
