@@ -112,3 +112,26 @@ Các bước tiếp theo:
 3. Tiếp theo hoàn thiện kiểm thử phục hồi và rà soát đường dẫn backup/khôi phục.
 4. Sau khi cổng an toàn đạt mới triển khai HTTP change-feed client có kiểm soát, giữ nguyên TLS và không tự bật worker.
 5. Tiếp tục xử lý xung đột, kiểm thử hai chiều bằng dữ liệu giả; cuối cùng mới xem xét nối Worker/UI và bật API ghi.
+
+ 
+## Cập nhật phục hồi và backup sau CI #202
+
+GitHub Actions run #202 xác nhận thành công bài kiểm thử rollback khi tombstone insert thất bại và retry lại cùng snapshot.
+
+### Đã được kiểm thử tự động
+- Exception trong pha copy tombstone sau khi appointment đã insert làm rollback toàn bộ transaction.
+- Kết nối SQLite mới không nhìn thấy appointment/cursor/bootstrap state dở dang.
+- Staging giữ trạng thái `Validated`; sau khi sửa schema lỗi có thể retry cùng snapshot và hoàn tất.
+- Backup trước activation còn tồn tại và vượt `PRAGMA integrity_check`.
+
+### Chưa được kiểm thử, không được coi là đạt
+- Kill process hoặc mất điện ở các thời điểm trước/trong/sau commit.
+- Crash recovery thực tế trên Windows 7 SP1 x64 và Windows 11.
+- Khôi phục ứng dụng từ backup theo quy trình đã diễn tập.
+- Quyền truy cập thư mục backup, retention, dọn dẹp và phục hồi sidecar.
+- Kiểm thử filesystem/phần cứng khác nhau.
+
+### Lưu ý vận hành backup
+Backup là bản sao toàn bộ SQLite database và có thể chứa dữ liệu bệnh nhân. File được tạo cạnh database chính, tên duy nhất dạng `.prebootstrap-<UTC>-<GUID>.bak`. Mỗi lần thử activation tạo một file mới, kể cả lần thử thất bại. Hiện chưa có retention hoặc tự động xóa; không xóa thủ công khi chưa có bản sao lưu được xác minh và quy trình phục hồi. Phải bảo vệ quyền truy cập thư mục và không đồng bộ các file này tới dịch vụ cloud chưa được phê duyệt.
+
+Không bật API ghi, không khởi chạy OfflineSyncWorker, không nối applier với UI và không merge vào nhánh phát hành. Chỉ chuyển sang HTTP pull client sau khi các cổng phục hồi, backup và kiểm thử hệ điều hành được xử lý.
