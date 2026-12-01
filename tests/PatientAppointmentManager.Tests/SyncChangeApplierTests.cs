@@ -143,13 +143,13 @@ VALUES(@operation,@client,@appointment,1,@payload,@created,0)";
             string syncId = Guid.NewGuid().ToString("D");
             string invalid = new JavaScriptSerializer().Serialize(new {
                 sequence = 1, syncId = syncId, changeType = "upsert", rowVersion = 2,
-                snapshot = new {
+                snapshot = new JavaScriptSerializer().Serialize(new {
                     SyncId = syncId, RowVersion = 1, PatientCode = "BN001",
                     PatientName = "TEST", Department = "CT", ExamCode = "CT",
                     ServiceName = "CT", InjectionStatus = "Không tiêm",
                     AppointmentDate = "2026-12-05", Shift = "Sáng", Status = "Đã hẹn",
                     CreatedAt = "2026-12-01T08:00:00", ReturnedAt = (string)null
-                }
+                })
             });
             Assert.ThrowsException<InvalidDataException>(() => _applier.Apply(ServerKey, invalid));
             Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM SyncPullState"));
