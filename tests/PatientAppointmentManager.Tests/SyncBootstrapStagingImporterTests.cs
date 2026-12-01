@@ -12,12 +12,16 @@ namespace PatientAppointmentManager.Tests
     {
         private string _path;
         private string _connectionString;
+        private string _livePath;
+        private string _liveConnectionString;
 
         [TestInitialize]
         public void SetUp()
         {
             _path = Path.Combine(Path.GetTempPath(), "sohen-bootstrap-stage-" + Guid.NewGuid().ToString("N") + ".db");
             _connectionString = "Data Source=" + _path + ";Version=3;";
+            _livePath = Path.Combine(Path.GetTempPath(), "sohen-bootstrap-live-" + Guid.NewGuid().ToString("N") + ".db");
+            _liveConnectionString = "Data Source=" + _livePath + ";Version=3;";
         }
 
         [TestCleanup]
@@ -25,6 +29,7 @@ namespace PatientAppointmentManager.Tests
         {
             SQLiteConnection.ClearAllPools();
             try { if (File.Exists(_path)) File.Delete(_path); } catch { }
+            try { if (File.Exists(_livePath)) File.Delete(_livePath); } catch { }
         }
 
         [TestMethod]
@@ -72,6 +77,98 @@ namespace PatientAppointmentManager.Tests
             Assert.ThrowsException<InvalidDataException>(() =>
                 new SyncBootstrapStagingImporter(_connectionString).Import(snapshot));
             Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='BootstrapStageInfo'"));
+        }
+
+        [TestMethod]
+        public void Activate_EmptyWorkstationCopiesSnapshotAndSetsReadyCursorAtomically()
+        {
+            string appointmentId = Guid.NewGuid().ToString("D");
+            string tombstoneId = Guid.NewGuid().ToString("D");
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(12, appointmentId, tombstoneId));
+            CreateEmptyLiveDatabase();
+
+            SyncBootstrapImportResult result = importer.Activate(_liveConnectionString, "https://server.example/api/v1/");
+
+            Assert.AreEqual(12L, result.Watermark);
+            Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM SyncTombstones"));
+            Assert.AreEqual(12L, LiveScalar("SELECT Cursor FROM SyncPullState"));
+            Assert.AreEqual("Ready", LiveText("SELECT State FROM SyncBootstrapState"));
+            Assert.AreEqual("Activated", Text("SELECT State FROM BootstrapStageInfo"));
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM Outbox"));
+        }
+
+        [TestMethod]
+        public void Activate_RefusesWorkstationWithExistingAppointmentsAndPreservesThem()
+        {
+            string appointmentId = Guid.NewGuid().ToString("D");
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(12, appointmentId, Guid.NewGuid().ToString("D")));
+            CreateEmptyLiveDatabase();
+            using (var connection = new SQLiteConnection(_liveConnectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = @"INSERT INTO Appointments
+(PatientCode,PatientName,Department,ExamCode,ServiceName,InjectionStatus,AppointmentDate,
+Shift,Status,CreatedAt,SyncId,RowVersion)
+VALUES('LOCAL','LOCAL TEST','','CT','CT','No','2026-12-01','AM','Booked',
+'2026-12-01T08:00:00',@id,1)";
+                command.Parameters.AddWithValue("@id", Guid.NewGuid().ToString("D"));
+                command.ExecuteNonQuery();
+            }
+
+            Assert.ThrowsException<InvalidOperationException>(() =>
+                importer.Activate(_liveConnectionString, "https://server.example/api/v1/"));
+
+            Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM SyncPullState"));
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM SyncBootstrapState"));
+            Assert.AreEqual("Validated", Text("SELECT State FROM BootstrapStageInfo"));
+        }
+
+        private void CreateEmptyLiveDatabase()
+        {
+            using (var connection = new SQLiteConnection(_liveConnectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = @"
+CREATE TABLE Appointments(
+ Id INTEGER PRIMARY KEY AUTOINCREMENT, PatientCode TEXT NOT NULL, PatientName TEXT NOT NULL,
+ Department TEXT NOT NULL DEFAULT '', ExamCode TEXT NOT NULL DEFAULT '', ServiceName TEXT NOT NULL DEFAULT '',
+ InjectionStatus TEXT NOT NULL DEFAULT '', AppointmentDate TEXT NOT NULL, Shift TEXT NOT NULL,
+ Status TEXT NOT NULL, CreatedAt TEXT NOT NULL, ReturnedAt TEXT NULL, SyncId TEXT NOT NULL UNIQUE,
+ RowVersion INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE Outbox(Sequence INTEGER PRIMARY KEY, State INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE SyncTombstones(
+ SyncId TEXT PRIMARY KEY, DeletedAtUtc TEXT NOT NULL, RowVersion INTEGER NOT NULL, DeletedByClientId TEXT NOT NULL);
+CREATE TABLE AuditLog(Id INTEGER PRIMARY KEY, AppointmentId INTEGER NOT NULL, Action TEXT NOT NULL);";
+                command.ExecuteNonQuery();
+            }
+        }
+
+        private long LiveScalar(string sql)
+        {
+            using (var connection = new SQLiteConnection(_liveConnectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = sql;
+                return Convert.ToInt64(command.ExecuteScalar());
+            }
+        }
+
+        private string LiveText(string sql)
+        {
+            using (var connection = new SQLiteConnection(_liveConnectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = sql;
+                return Convert.ToString(command.ExecuteScalar());
+            }
         }
 
         private string Snapshot(long watermark, string appointmentId, string tombstoneId)
