@@ -61,16 +61,16 @@ CREATE TABLE AuditLog(
         public void Upsert_AppliesSnapshotAndCursor_WithoutCreatingOutbox()
         {
             string syncId = Guid.NewGuid().ToString("D");
-            var result = _applier.Apply(ServerKey, UpsertChange(10, syncId, 1, "2026-12-05", "Sáng"));
+            var result = _applier.Apply(ServerKey, UpsertChange(1, syncId, 1, "2026-12-05", "Sáng"));
 
             Assert.IsTrue(result.Applied);
-            Assert.AreEqual(10L, result.Cursor);
+            Assert.AreEqual(1L, result.Cursor);
             Assert.AreEqual(1L, Scalar("SELECT COUNT(*) FROM Appointments"));
             Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM Outbox"));
             Assert.AreEqual(1L, Scalar("SELECT RowVersion FROM Appointments WHERE SyncId='" + syncId + "'"));
-            Assert.AreEqual(10L, Scalar("SELECT Cursor FROM SyncPullState WHERE ServerKey='" + ServerKey + "'"));
+            Assert.AreEqual(1L, Scalar("SELECT Cursor FROM SyncPullState WHERE ServerKey='" + ServerKey + "'"));
 
-            var replay = _applier.Apply(ServerKey, UpsertChange(10, syncId, 1, "2026-12-05", "Sáng"));
+            var replay = _applier.Apply(ServerKey, UpsertChange(1, syncId, 1, "2026-12-05", "Sáng"));
             Assert.IsTrue(replay.AlreadyApplied);
             Assert.AreEqual(1L, Scalar("SELECT COUNT(*) FROM Appointments"));
             Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM Outbox"));
@@ -128,13 +128,23 @@ VALUES(@operation,@client,@appointment,1,@payload,@created,0)";
                 command.ExecuteNonQuery();
             }
 
-            var result = _applier.Apply(ServerKey, UpsertChange(5, syncId, 2, "2026-12-08", "Chiều"));
+            var result = _applier.Apply(ServerKey, UpsertChange(1, syncId, 2, "2026-12-08", "Chiều"));
 
             Assert.IsTrue(result.BlockedByLocalPendingOperation);
             Assert.AreEqual(0L, result.Cursor);
             Assert.AreEqual("2026-12-01", Text("SELECT AppointmentDate FROM Appointments WHERE SyncId='" + syncId + "'"));
             Assert.AreEqual(1L, Scalar("SELECT COUNT(*) FROM SyncIncomingConflicts"));
             Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM SyncPullState"));
+        }
+
+        [TestMethod]
+        public void SequenceGap_IsRejectedWithoutAdvancingCursor()
+        {
+            string syncId = Guid.NewGuid().ToString("D");
+            Assert.ThrowsException<InvalidDataException>(() =>
+                _applier.Apply(ServerKey, UpsertChange(2, syncId, 1, "2026-12-05", "Sáng")));
+            Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM SyncPullState"));
+            Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM Appointments"));
         }
 
         [TestMethod]
