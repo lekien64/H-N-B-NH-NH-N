@@ -101,10 +101,13 @@ Cho đến khi toàn bộ kiểm thử trên đạt:
 - Không tắt xác thực TLS/chứng thư.
 - Không merge nhánh triển khai LAN vào nhánh phát hành.
 
-## 7. Bước triển khai tiếp theo
+## 7. Tiến độ và bước triển khai tiếp theo
 
-1. Thiết kế endpoint bootstrap snapshot có watermark nhất quán.
-2. Viết kiểm thử tích hợp SQLite cho snapshot đồng thời với ghi thay đổi.
-3. Viết staging importer và cơ chế kích hoạt/rollback.
-4. Sau khi bootstrap an toàn mới triển khai HTTP change-feed client.
-5. Sau đó mới làm giao diện ghép đôi, trạng thái đồng bộ và giải quyết xung đột.
+Đã có endpoint bootstrap snapshot, staging importer và kích hoạt nguyên tử. `SyncChangeApplier` hiện bắt buộc phải tìm thấy `SyncBootstrapState.State = Ready` cho đúng `serverKey` trước khi đọc cursor hoặc thay đổi dữ liệu. Thiếu trạng thái, sai máy chủ hoặc trạng thái khác `Ready` đều bị từ chối trong transaction.
+
+Các bước tiếp theo:
+1. Bổ sung kiểm tra tính toàn vẹn staging tại thời điểm kích hoạt, không chỉ kiểm tra số lượng bản ghi.
+2. Xây dựng kiểm thử crash/recovery và chiến lược sao lưu trước kích hoạt.
+3. Triển khai HTTP change-feed client có kiểm soát, giữ nguyên TLS và không tự bật worker.
+4. Xây dựng quy trình xử lý xung đột và kiểm thử hai chiều bằng dữ liệu giả.
+5. Chỉ sau khi các cổng an toàn đạt mới xem xét nối Worker/UI và bật API ghi.
