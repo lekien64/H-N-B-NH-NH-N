@@ -123,8 +123,10 @@ VALUES('LOCAL','LOCAL TEST','','CT','CT','No','2026-12-01','AM','Booked',
                 importer.Activate(_liveConnectionString, "https://server.example/api/v1/"));
 
             Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
-            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM SyncPullState"));
-            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM SyncBootstrapState"));
+            // Activation must roll back schema creation as well as copied data when
+            // the workstation is not empty. These tables must remain absent.
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='SyncPullState'"));
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='SyncBootstrapState'"));
             Assert.AreEqual("Validated", Text("SELECT State FROM BootstrapStageInfo"));
         }
 
