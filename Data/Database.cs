@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS Outbox(
     AppointmentId TEXT NOT NULL,
     OperationType INTEGER NOT NULL,
     ProtectedPayload BLOB NOT NULL,
+    ProtectedRequestBody BLOB NULL,
     ExpectedRowVersion INTEGER NULL,
     CreatedAtUtc TEXT NOT NULL,
     AttemptCount INTEGER NOT NULL DEFAULT 0,
@@ -141,6 +142,15 @@ CREATE TABLE IF NOT EXISTS SyncAdminAudit(
                     identity.CommandText = "INSERT OR IGNORE INTO SyncClientIdentity(Id,ClientId) VALUES(1,@id)";
                     identity.Parameters.AddWithValue("@id", Guid.NewGuid().ToString("D"));
                     identity.ExecuteNonQuery();
+                }
+
+                if (!ColumnExists(c, "Outbox", "ProtectedRequestBody"))
+                {
+                    using (var cmd = c.CreateCommand())
+                    {
+                        cmd.CommandText = "ALTER TABLE Outbox ADD COLUMN ProtectedRequestBody BLOB NULL";
+                        cmd.ExecuteNonQuery();
+                    }
                 }
 
                 if (!ColumnExists(c, "Appointments", "Department"))
