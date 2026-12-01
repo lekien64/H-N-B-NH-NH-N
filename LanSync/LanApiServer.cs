@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.SQLite;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -123,6 +124,60 @@ namespace PatientAppointmentManager.LanSync
                 string apiBase = new Uri(_options.HttpsPrefix).AbsolutePath.TrimEnd('/');
                 string healthPath = apiBase + "/health";
                 string appointmentsPath = apiBase + "/appointments";
+
+                string changesPath = apiBase + "/sync/changes";
+                if (string.Equals(path, changesPath, StringComparison.OrdinalIgnoreCase)
+                    && context.Request.HttpMethod == "GET")
+                {
+                    long after;
+                    int limit;
+                    if (!long.TryParse(context.Request.QueryString["after"] ?? "0",
+                        NumberStyles.None, CultureInfo.InvariantCulture, out after) || after < 0)
+                    {
+                        WriteJson(context.Response, 400, new { error = "invalid_cursor" });
+                        return;
+                    }
+                    if (!int.TryParse(context.Request.QueryString["limit"] ?? "200",
+                        NumberStyles.None, CultureInfo.InvariantCulture, out limit) || limit < 1 || limit > 500)
+                    {
+                        WriteJson(context.Response, 400, new { error = "invalid_limit", minimum = 1, maximum = 500 });
+                        return;
+                    }
+
+                    var changes = new List<Dictionary<string, object>>();
+                    string folder = System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "PatientAppointmentManager");
+                    string databasePath = System.IO.Path.Combine(folder, "appointments.db");
+                    using (var connection = new SQLiteConnection("Data Source=" + databasePath + ";Version=3;"))
+                    using (var command = connection.CreateCommand())
+                    {
+                        connection.Open();
+                        command.CommandText = @"SELECT Sequence,SyncId,ChangeType,RowVersion,SnapshotJson,ChangedAtUtc
+FROM SyncChanges WHERE Sequence>@after ORDER BY Sequence LIMIT @limit";
+                        command.Parameters.AddWithValue("@after", after);
+                        command.Parameters.AddWithValue("@limit", limit);
+                        using (var reader = command.ExecuteReader())
+                        {
+                            while (reader.Read())
+                            {
+                                var item = new Dictionary<string, object>();
+                                item["sequence"] = Convert.ToInt64(reader["Sequence"]);
+                                item["syncId"] = Convert.ToString(reader["SyncId"]);
+                                item["changeType"] = Convert.ToString(reader["ChangeType"]);
+                                item["rowVersion"] = Convert.ToInt64(reader["RowVersion"]);
+                                item["snapshot"] = Convert.ToString(reader["SnapshotJson"]);
+                                item["changedAtUtc"] = Convert.ToString(reader["ChangedAtUtc"]);
+                                changes.Add(item);
+                            }
+                        }
+                    }
+                    long nextCursor = changes.Count == 0 ? after : Convert.ToInt64(changes[changes.Count - 1]["sequence"]);
+                    WriteJson(context.Response, 200, new {
+                        changes = changes, nextCursor = nextCursor, hasMore = changes.Count == limit
+                    });
+                    return;
+                }
 
                 if (string.Equals(path, healthPath, StringComparison.OrdinalIgnoreCase)
                     && context.Request.HttpMethod == "GET")
