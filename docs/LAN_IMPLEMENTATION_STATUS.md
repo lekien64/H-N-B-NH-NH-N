@@ -169,3 +169,17 @@ Lớp này chỉ xác thực dữ liệu đầu vào, **không mở endpoint và
 - Cơ sở dữ liệu cũ được nâng cấp thêm cột ProtectedRequestBody; các hàng đợi cũ được chuyển đổi một lần khi claim thao tác, trước khi gửi.
 - Bộ kiểm tra request xác thực timestamp tạo/trả theo đúng định dạng cục bộ hiện workflow đang phát ra (`yyyy-MM-ddTHH:mm:ss`) và timestamp xóa theo ISO-8601 UTC.
 - Đây vẫn là nền tảng kỹ thuật. Chưa có processor giao dịch phía máy chủ, endpoint ghi vẫn khóa HTTP 501 và worker chưa được nối vào ứng dụng.
+
+
+## Bộ xử lý giao dịch SQLite phía máy chủ (đã thêm, chưa nối HTTP)
+
+Đã thêm `LanSync/SyncOperationProcessor.cs` ở dạng lớp độc lập, nhận chuỗi kết nối SQLite của máy chủ và request đã được xác thực:
+
+- Mỗi thao tác chạy trong transaction SQLite Serializable.
+- Kiểm tra OperationId trước khi áp dụng; cùng ClientId + RequestHash trả lại response đã lưu, khác client/hash bị từ chối.
+- Tạo lịch kiểm tra SyncId trùng và ghi lịch + AuditLog + SyncOperations trong cùng transaction.
+- Đổi lịch/trả lịch dùng điều kiện đồng thời SyncId + trạng thái + RowVersion kỳ vọng.
+- Xóa một lịch kiểm tra RowVersion, ghi SyncTombstones, xóa lịch và ghi idempotency record trong cùng transaction.
+- Tombstone được kiểm tra trước các thao tác để chặn lịch đã xóa bị tạo/sửa/trả lại từ request cũ.
+
+**Giới hạn quan trọng:** Processor hiện chưa được nối vào `LanApiServer`; endpoint POST/PUT/DELETE vẫn trả HTTP 501. Chưa có test project/integration tests, chưa xác minh hai request đồng thời trên SQLite, chưa có change feed/tombstone download, UI xử lý xung đột hoặc cấu hình chứng thư HTTPS. Không bật worker và không dùng dữ liệu bệnh nhân thật. Cần kiểm thử tự động trước khi nối endpoint.
