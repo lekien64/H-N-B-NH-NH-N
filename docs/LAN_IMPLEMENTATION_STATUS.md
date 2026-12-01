@@ -78,3 +78,16 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - `SyncAdminAudit`: nhật ký thao tác quản trị tại máy chủ, gồm số bản ghi bị ảnh hưởng.
 
 **Giới hạn:** Hiện mới tạo schema. Chưa có code xác thực token theo từng máy, chưa ghi/đọc các bảng này trong giao dịch API, chưa có endpoint đồng bộ ghi và chưa có giao diện quản trị xóa toàn bộ. Không được coi đây là chức năng đồng bộ đã hoạt động.
+
+
+## Đăng ký và xác thực token từng máy (nền tảng)
+
+Đã thêm `LanSync/SyncClientRegistry.cs`:
+
+- Mỗi máy có `ClientId`, tên hiển thị và token riêng.
+- Chỉ lưu SHA-256 của token trong bảng `SyncClients`, không lưu token gốc.
+- Xác thực trả về ClientId đã đăng ký; token bị thu hồi không được chấp nhận.
+- Có thể thu hồi token của một máy; mọi máy vẫn cùng quyền nghiệp vụ.
+- Token yêu cầu tối thiểu 32 ký tự ngẫu nhiên.
+
+**Chưa hoàn tất:** Registry chưa được nối vào `LanApiServer`, chưa có giao diện cấp token/ghép đôi máy khách và chưa có luồng lưu token an toàn trên máy khách. Không dùng Registry trực tiếp để cấp máy mới cho tới khi có quy trình quản trị cục bộ đáng tin cậy.
