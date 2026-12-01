@@ -91,3 +91,12 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Token yêu cầu tối thiểu 32 ký tự ngẫu nhiên.
 
 **Chưa hoàn tất:** Registry chưa được nối vào `LanApiServer`, chưa có giao diện cấp token/ghép đôi máy khách và chưa có luồng lưu token an toàn trên máy khách. Không dùng Registry trực tiếp để cấp máy mới cho tới khi có quy trình quản trị cục bộ đáng tin cậy.
+
+
+## Cấp phát token cho máy trạm (nền tảng, chưa có giao diện)
+
+- `SyncClientRegistry.GenerateBearerToken()` tạo token ngẫu nhiên 256-bit bằng bộ sinh số ngẫu nhiên mật mã.
+- `RegisterNewClient(displayName, out clientId)` tạo ClientId GUID và đăng ký máy với quyền thao tác lịch ngang nhau.
+- Token thô chỉ được trả về đúng một lần cho mã gọi; registry chỉ lưu SHA-256 hash. Không ghi token thô vào log, SQLite, hoặc file cấu hình.
+- Người quản trị máy chủ phải chuyển token đến máy trạm qua kênh nội bộ đáng tin cậy. Chưa có giao diện ghép đôi/cấp phát token và chưa có cơ chế lưu token DPAPI ở client.
+- Không bật API ghi hoặc OfflineSyncWorker chỉ vì đã có helper cấp token. API ghi vẫn phải chờ xử lý giao dịch nguyên tử, idempotency, RowVersion, tombstone và kiểm thử tích hợp.
