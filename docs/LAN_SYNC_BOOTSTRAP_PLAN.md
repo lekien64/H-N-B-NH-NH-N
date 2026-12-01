@@ -4,7 +4,7 @@
 
 Tài liệu này chốt quy trình khởi tạo máy khách trước khi cho phép nhận change feed. Hiện tại `SyncChangeApplier` chỉ áp dụng từng change đã có thứ tự; nó KHÔNG phải công cụ nhập dữ liệu ban đầu. Không gọi applier trên một database đang chứa lịch độc lập chưa được đối chiếu.
 
-Trạng thái: endpoint đọc snapshot ban đầu đã được thêm ở `GET /sync/bootstrap` (chỉ chế độ per-client registry). Endpoint trả snapshot đầy đủ có watermark trong một SQLite transaction và từ chối snapshot vượt 12 MiB. Staging importer đã triển khai: xác thực schema/đếm bản ghi/SyncId, tính SHA-256 và ghi vào database staging riêng. Cơ chế kích hoạt nguyên tử có điều kiện đã được triển khai ở mức thư viện: chỉ chấp nhận database máy khách trống (Appointments, Outbox, SyncTombstones, SyncPullState và SyncBootstrapState đều phải trống), chép lịch/tombstone, ghi cursor và trạng thái Ready trong một transaction SQLite có attach staging. Đã có kiểm thử cho nhập staging và kích hoạt/từ chối database có lịch. Chưa có HTTP pull client, giao diện bootstrap, sao lưu tự động trước kích hoạt hoặc kiểm thử crash/recovery đa nền tảng. API ghi vẫn phải tắt và OfflineSyncWorker không được tự khởi động.
+Trạng thái: endpoint đọc snapshot ban đầu đã được thêm ở `GET /sync/bootstrap` (chỉ chế độ per-client registry). Endpoint trả snapshot đầy đủ có watermark trong một SQLite transaction và từ chối snapshot vượt 12 MiB. Staging importer đã xác thực schema/đếm bản ghi/SyncId và checksum nội dung staging. Trước kích hoạt, importer tạo bản sao lưu SQLite bằng online backup API, kiểm tra integrity_check và giữ nguyên file backup. Kích hoạt ép cả database chính và staging về rollback journal (DELETE) cùng synchronous=FULL trước transaction ATTACH, từ chối tiếp tục nếu không xác nhận được journal mode. Điều này cho phép SQLite dùng super-journal để bảo đảm transaction đa database sau sự cố tiến trình trên filesystem hỗ trợ semantics SQLite. Vẫn cần kiểm thử crash/recovery thực tế trên Windows 7/11 và đánh giá sự cố mất điện/phần cứng. API ghi vẫn phải tắt và OfflineSyncWorker không được tự khởi động.
 
 ## 1. Vì sao phải bootstrap trước
 
@@ -84,7 +84,8 @@ Chỉ trạng thái `Ready` mới được phép gọi change-feed applier. Khô
 - Lịch được cập nhật trong lúc tải snapshot: thay đổi phải xuất hiện sau watermark.
 - Lịch bị xóa trong lúc tải snapshot: tombstone phải được phản ánh sau watermark.
 - Mất mạng giữa các trang: staging dở dang không ảnh hưởng database đang hoạt động.
-- Ứng dụng đóng đột ngột trước và sau khi kích hoạt snapshot.
+- Ứng dụng đóng đột ngột trước, trong và ngay sau khi commit transaction đa database; mở lại phải thấy hoặc toàn bộ snapshot/cursor/Ready và stage Activated, hoặc không có thay đổi nào ở database chính.
+- Bản backup trước kích hoạt phải tồn tại, vượt integrity_check và không chứa dữ liệu snapshot vừa nhập.
 - Snapshot checksum sai, thiếu trang, lặp trang hoặc sai schema.
 - Hai máy khách bootstrap đồng thời.
 - Máy khách đã có lịch cục bộ chưa đối chiếu: từ chối bootstrap ghi đè và yêu cầu quy trình nhập/đối chiếu.
@@ -106,8 +107,8 @@ Cho đến khi toàn bộ kiểm thử trên đạt:
 Đã có endpoint bootstrap snapshot, staging importer và kích hoạt nguyên tử. `SyncChangeApplier` hiện bắt buộc phải tìm thấy `SyncBootstrapState.State = Ready` cho đúng `serverKey` trước khi đọc cursor hoặc thay đổi dữ liệu. Thiếu trạng thái, sai máy chủ hoặc trạng thái khác `Ready` đều bị từ chối trong transaction.
 
 Các bước tiếp theo:
-1. Bổ sung kiểm tra tính toàn vẹn staging tại thời điểm kích hoạt, không chỉ kiểm tra số lượng bản ghi.
-2. Xây dựng kiểm thử crash/recovery và chiến lược sao lưu trước kích hoạt.
-3. Triển khai HTTP change-feed client có kiểm soát, giữ nguyên TLS và không tự bật worker.
-4. Xây dựng quy trình xử lý xung đột và kiểm thử hai chiều bằng dữ liệu giả.
-5. Chỉ sau khi các cổng an toàn đạt mới xem xét nối Worker/UI và bật API ghi.
+1. Đã bổ sung checksum staging và xác minh lại trước kích hoạt.
+2. Đã bổ sung bản sao lưu SQLite được kiểm tra integrity_check và ép rollback journal/synchronous=FULL cho transaction ATTACH; còn phải kiểm thử crash/recovery trên Windows 7/11.
+3. Tiếp theo hoàn thiện kiểm thử phục hồi và rà soát đường dẫn backup/khôi phục.
+4. Sau khi cổng an toàn đạt mới triển khai HTTP change-feed client có kiểm soát, giữ nguyên TLS và không tự bật worker.
+5. Tiếp tục xử lý xung đột, kiểm thử hai chiều bằng dữ liệu giả; cuối cùng mới xem xét nối Worker/UI và bật API ghi.

@@ -17,6 +17,7 @@ namespace PatientAppointmentManager.LanSync
         public int AppointmentCount { get; internal set; }
         public int TombstoneCount { get; internal set; }
         public string Sha256 { get; internal set; }
+        public string BackupPath { get; internal set; }
     }
 
     /// <summary>
@@ -208,11 +209,26 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
             using (var connection = new SQLiteConnection(liveConnectionString))
             {
                 connection.Open();
+                string backupPath = CreatePreActivationBackup(connection, livePath);
                 using (var attach = connection.CreateCommand())
                 {
                     attach.CommandText = "ATTACH DATABASE @path AS bootstrap_stage";
                     attach.Parameters.AddWithValue("@path", stagePath);
                     attach.ExecuteNonQuery();
+                }
+
+                try
+                {
+                    ConfigureAtomicAttachedTransaction(connection, stagePath);
+                }
+                catch
+                {
+                    using (var detachAfterSetupFailure = connection.CreateCommand())
+                    {
+                        detachAfterSetupFailure.CommandText = "DETACH DATABASE bootstrap_stage";
+                        detachAfterSetupFailure.ExecuteNonQuery();
+                    }
+                    throw;
                 }
 
                 try
@@ -320,7 +336,8 @@ VALUES(@server,'Ready',@snapshot,@watermark,@sha,@appointments,@tombstones,@at)"
                         return new SyncBootstrapImportResult {
                             SnapshotId = snapshotId, Watermark = watermark,
                             AppointmentCount = checked((int)appointmentCount),
-                            TombstoneCount = checked((int)tombstoneCount), Sha256 = sha256
+                            TombstoneCount = checked((int)tombstoneCount), Sha256 = sha256,
+                            BackupPath = backupPath
                         };
                     }
                 }
@@ -332,6 +349,80 @@ VALUES(@server,'Ready',@snapshot,@watermark,@sha,@appointments,@tombstones,@at)"
                         detach.ExecuteNonQuery();
                     }
                 }
+            }
+        }
+
+        private static string CreatePreActivationBackup(SQLiteConnection liveConnection, string livePath)
+        {
+            string backupPath = livePath + ".prebootstrap-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture)
+                + "-" + Guid.NewGuid().ToString("N") + ".bak";
+            try
+            {
+                using (var destination = new SQLiteConnection("Data Source=" + backupPath + ";Version=3;"))
+                {
+                    destination.Open();
+                    liveConnection.BackupDatabase(destination, "main", "main", -1, null, 0);
+                }
+
+                using (var verification = new SQLiteConnection("Data Source=" + backupPath + ";Version=3;Read Only=True;"))
+                {
+                    verification.Open();
+                    using (var check = verification.CreateCommand())
+                    {
+                        check.CommandText = "PRAGMA integrity_check";
+                        string result = Convert.ToString(check.ExecuteScalar());
+                        if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("Bản sao lưu trước bootstrap không vượt qua integrity_check.");
+                    }
+                }
+                return backupPath;
+            }
+            catch
+            {
+                try { if (File.Exists(backupPath)) File.Delete(backupPath); } catch { }
+                throw;
+            }
+        }
+
+        private static void ConfigureAtomicAttachedTransaction(SQLiteConnection connection, string stagePath)
+        {
+            // SQLite's cross-database super-journal is atomic only when the main database
+            // is file-backed and every participating database uses rollback journaling.
+            // Refuse WAL mode rather than silently weakening crash consistency.
+            SetJournalMode(connection, "main", "DELETE");
+            SetSynchronousFull(connection, "main");
+            SetJournalMode(connection, "bootstrap_stage", "DELETE");
+            SetSynchronousFull(connection, "bootstrap_stage");
+
+            if (!string.Equals(ReadJournalMode(connection, "main"), "delete", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(ReadJournalMode(connection, "bootstrap_stage"), "delete", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Không thể bật rollback journal cho cả hai database; đã dừng kích hoạt để bảo vệ tính nguyên tử.");
+        }
+
+        private static void SetJournalMode(SQLiteConnection connection, string schema, string mode)
+        {
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA " + schema + ".journal_mode=" + mode;
+                command.ExecuteScalar();
+            }
+        }
+
+        private static string ReadJournalMode(SQLiteConnection connection, string schema)
+        {
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA " + schema + ".journal_mode";
+                return Convert.ToString(command.ExecuteScalar());
+            }
+        }
+
+        private static void SetSynchronousFull(SQLiteConnection connection, string schema)
+        {
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA " + schema + ".synchronous=FULL";
+                command.ExecuteNonQuery();
             }
         }
 

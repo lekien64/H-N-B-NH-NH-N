@@ -14,6 +14,7 @@ namespace PatientAppointmentManager.Tests
         private string _connectionString;
         private string _livePath;
         private string _liveConnectionString;
+        private string _backupPath;
 
         [TestInitialize]
         public void SetUp()
@@ -30,6 +31,12 @@ namespace PatientAppointmentManager.Tests
             SQLiteConnection.ClearAllPools();
             try { if (File.Exists(_path)) File.Delete(_path); } catch { }
             try { if (File.Exists(_livePath)) File.Delete(_livePath); } catch { }
+            try
+            {
+                foreach (string file in Directory.GetFiles(Path.GetDirectoryName(_livePath), Path.GetFileName(_livePath) + ".prebootstrap-*.bak"))
+                    File.Delete(file);
+            }
+            catch { }
         }
 
         [TestMethod]
@@ -91,12 +98,50 @@ namespace PatientAppointmentManager.Tests
             SyncBootstrapImportResult result = importer.Activate(_liveConnectionString, "https://server.example/api/v1/");
 
             Assert.AreEqual(12L, result.Watermark);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(result.BackupPath));
+            Assert.IsTrue(File.Exists(result.BackupPath));
+            _backupPath = result.BackupPath;
+            using (var backup = new SQLiteConnection("Data Source=" + result.BackupPath + ";Version=3;Read Only=True;"))
+            {
+                backup.Open();
+                using (var check = backup.CreateCommand())
+                {
+                    check.CommandText = "PRAGMA integrity_check";
+                    Assert.AreEqual("ok", Convert.ToString(check.ExecuteScalar()));
+                }
+                using (var count = backup.CreateCommand())
+                {
+                    count.CommandText = "SELECT COUNT(*) FROM Appointments";
+                    Assert.AreEqual(0L, Convert.ToInt64(count.ExecuteScalar()));
+                }
+            }
+            Assert.AreEqual("delete", LiveText("PRAGMA journal_mode").ToLowerInvariant());
+            Assert.AreEqual("delete", Text("PRAGMA journal_mode").ToLowerInvariant());
             Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
             Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM SyncTombstones"));
             Assert.AreEqual(12L, LiveScalar("SELECT Cursor FROM SyncPullState"));
             Assert.AreEqual("Ready", LiveText("SELECT State FROM SyncBootstrapState"));
             Assert.AreEqual("Activated", Text("SELECT State FROM BootstrapStageInfo"));
             Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM Outbox"));
+        }
+
+        [TestMethod]
+        public void Activate_RefusesWalModeAndCreatesBackupBeforeAnyLiveMutation()
+        {
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(12, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
+            CreateEmptyLiveDatabase();
+            using (var connection = new SQLiteConnection(_liveConnectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = "PRAGMA journal_mode=WAL";
+                Assert.AreEqual("wal", Convert.ToString(command.ExecuteScalar()).ToLowerInvariant());
+            }
+
+            SyncBootstrapImportResult result = importer.Activate(_liveConnectionString, "https://server.example/api/v1/");
+            Assert.AreEqual("delete", LiveText("PRAGMA journal_mode").ToLowerInvariant());
+            Assert.IsTrue(File.Exists(result.BackupPath));
         }
 
         [TestMethod]
