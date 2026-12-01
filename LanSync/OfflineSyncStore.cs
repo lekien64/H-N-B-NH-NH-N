@@ -166,17 +166,22 @@ VALUES(@id,@client,@appointment,@type,@payload,@requestBody,@version,@created,@s
                                 ? null : (byte[])r["ProtectedRequestBody"];
                             string createdAt = Convert.ToString(r["CreatedAtUtc"]);
                             string payloadJson = Encoding.UTF8.GetString(ProtectedData.Unprotect(protectedPayload, _entropy, DataProtectionScope.CurrentUser));
+                            string operationId = Convert.ToString(r["OperationId"]);
+                            string clientId = Convert.ToString(r["ClientId"]);
+                            string appointmentId = Convert.ToString(r["AppointmentId"]);
+                            var operationType = (OfflineOperationType)Convert.ToInt32(r["OperationType"]);
+                            long? expectedVersion = r["ExpectedRowVersion"] == DBNull.Value ? (long?)null : Convert.ToInt64(r["ExpectedRowVersion"]);
+                            int attemptCount = Convert.ToInt32(r["AttemptCount"]);
+                            string lastError = Convert.ToString(r["LastError"]);
+                            r.Close();
                             // One-time migration for old queued rows: persist their exact wire body before first send.
                             if (protectedRequestBody == null)
                             {
                                 var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
                                 object wirePayload = serializer.DeserializeObject(payloadJson);
                                 string body = serializer.Serialize(new {
-                                    operationId = Convert.ToString(r["OperationId"]),
-                                    clientId = Convert.ToString(r["ClientId"]),
-                                    appointmentId = Convert.ToString(r["AppointmentId"]),
-                                    operationType = ((OfflineOperationType)Convert.ToInt32(r["OperationType"])).ToString(),
-                                    expectedRowVersion = r["ExpectedRowVersion"] == DBNull.Value ? (long?)null : Convert.ToInt64(r["ExpectedRowVersion"]),
+                                    operationId = operationId, clientId = clientId, appointmentId = appointmentId,
+                                    operationType = operationType.ToString(), expectedRowVersion = expectedVersion,
                                     createdAtUtc = DateTime.Parse(createdAt).ToUniversalTime().ToString("o"),
                                     payload = wirePayload
                                 });
@@ -191,15 +196,13 @@ VALUES(@id,@client,@appointment,@type,@payload,@requestBody,@version,@created,@s
                                 }
                             }
                             item = new OfflineSyncOperation {
-                                OperationId = Convert.ToString(r["OperationId"]), ClientId = Convert.ToString(r["ClientId"]),
-                                AppointmentId = Convert.ToString(r["AppointmentId"]),
-                                OperationType = (OfflineOperationType)Convert.ToInt32(r["OperationType"]),
-                                PayloadJson = payloadJson,
+                                OperationId = operationId, ClientId = clientId, AppointmentId = appointmentId,
+                                OperationType = operationType, PayloadJson = payloadJson,
                                 RequestBody = Encoding.UTF8.GetString(ProtectedData.Unprotect(protectedRequestBody, _entropy, DataProtectionScope.CurrentUser)),
-                                ExpectedRowVersion = r["ExpectedRowVersion"] == DBNull.Value ? (long?)null : Convert.ToInt64(r["ExpectedRowVersion"]),
+                                ExpectedRowVersion = expectedVersion,
                                 CreatedAtUtc = DateTime.Parse(createdAt).ToUniversalTime(),
-                                AttemptCount = Convert.ToInt32(r["AttemptCount"]), State = OfflineOperationState.Sending,
-                                LastError = Convert.ToString(r["LastError"])
+                                AttemptCount = attemptCount, State = OfflineOperationState.Sending,
+                                LastError = lastError
                             };
                         }
                     }
