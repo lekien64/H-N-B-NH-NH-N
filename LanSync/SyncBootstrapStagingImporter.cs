@@ -228,7 +228,7 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
                         using (var info = connection.CreateCommand())
                         {
                             info.Transaction = transaction;
-                            EnsureStageDataHashColumn(connection);
+                            EnsureAttachedStageDataHashColumn(connection, transaction);
                             info.CommandText = @"SELECT SnapshotId,Sha256,StageDataSha256,Watermark,AppointmentCount,TombstoneCount
 FROM bootstrap_stage.BootstrapStageInfo WHERE State='Validated' LIMIT 1";
                             using (var reader = info.ExecuteReader())
@@ -403,14 +403,15 @@ CREATE TABLE IF NOT EXISTS BootstrapStageTombstones(
  DeletedByClientId TEXT NOT NULL);";
                 cmd.ExecuteNonQuery();
             }
-            EnsureStageDataHashColumn(c);
+            EnsureStageDataHashColumn(c, tx);
         }
 
-        private static void EnsureStageDataHashColumn(SQLiteConnection c)
+        private static void EnsureStageDataHashColumn(SQLiteConnection c, SQLiteTransaction tx)
         {
             bool found = false;
             using (var command = c.CreateCommand())
             {
+                command.Transaction = tx;
                 command.CommandText = "PRAGMA table_info(BootstrapStageInfo)";
                 using (var reader = command.ExecuteReader())
                 {
@@ -428,13 +429,14 @@ CREATE TABLE IF NOT EXISTS BootstrapStageTombstones(
             {
                 using (var command = c.CreateCommand())
                 {
+                    command.Transaction = tx;
                     command.CommandText = "ALTER TABLE BootstrapStageInfo ADD COLUMN StageDataSha256 TEXT NOT NULL DEFAULT ''";
                     command.ExecuteNonQuery();
                 }
             }
         }
 
-        private static void EnsureStageDataHashColumn(SQLiteConnection c, SQLiteTransaction tx)
+        private static void EnsureAttachedStageDataHashColumn(SQLiteConnection c, SQLiteTransaction tx)
         {
             bool found = false;
             using (var command = c.CreateCommand())
