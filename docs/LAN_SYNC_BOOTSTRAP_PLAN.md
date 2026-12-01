@@ -4,7 +4,7 @@
 
 Tài liệu này chốt quy trình khởi tạo máy khách trước khi cho phép nhận change feed. Hiện tại `SyncChangeApplier` chỉ áp dụng từng change đã có thứ tự; nó KHÔNG phải công cụ nhập dữ liệu ban đầu. Không gọi applier trên một database đang chứa lịch độc lập chưa được đối chiếu.
 
-Trạng thái: endpoint đọc snapshot ban đầu đã được thêm ở `GET /sync/bootstrap` (chỉ chế độ per-client registry). Endpoint trả snapshot đầy đủ có watermark trong một SQLite transaction và từ chối snapshot vượt 12 MiB. Staging importer, xác minh checksum, kích hoạt nguyên tử và giao diện bootstrap CHƯA triển khai. API ghi vẫn phải tắt và OfflineSyncWorker không được tự khởi động.
+Trạng thái: endpoint đọc snapshot ban đầu đã được thêm ở `GET /sync/bootstrap` (chỉ chế độ per-client registry). Endpoint trả snapshot đầy đủ có watermark trong một SQLite transaction và từ chối snapshot vượt 12 MiB. Staging importer đã triển khai: xác thực schema/đếm bản ghi/SyncId, tính SHA-256 và ghi vào database staging riêng. Cơ chế kích hoạt nguyên tử có điều kiện đã được triển khai ở mức thư viện: chỉ chấp nhận database máy khách trống (Appointments, Outbox, SyncTombstones, SyncPullState và SyncBootstrapState đều phải trống), chép lịch/tombstone, ghi cursor và trạng thái Ready trong một transaction SQLite có attach staging. Đã có kiểm thử cho nhập staging và kích hoạt/từ chối database có lịch. Chưa có HTTP pull client, giao diện bootstrap, sao lưu tự động trước kích hoạt hoặc kiểm thử crash/recovery đa nền tảng. API ghi vẫn phải tắt và OfflineSyncWorker không được tự khởi động.
 
 ## 1. Vì sao phải bootstrap trước
 
@@ -60,8 +60,8 @@ Yêu cầu kỹ thuật:
 1. Đọc watermark và toàn bộ dữ liệu snapshot trong cùng một SQLite read transaction nhất quán.
 2. Không lấy watermark trước rồi đọc lịch sau bằng các kết nối/transaction độc lập.
 3. Phân trang phải gắn với cùng snapshotId và cùng watermark; không được tạo snapshot mới giữa các trang.
-4. Máy khách tải vào vùng staging riêng, kiểm tra schema, số lượng, checksum và các khóa duy nhất trước khi kích hoạt.
-5. Chỉ sau khi snapshot đầy đủ được xác nhận mới thay thế/khởi tạo tập dữ liệu đồng bộ trên máy khách và ghi `SyncPullState.Cursor = watermark`.
+4. Máy khách tải vào vùng staging riêng, kiểm tra schema, số lượng, SHA-256 và các khóa duy nhất trước khi kích hoạt. Importer hiện ghi staging vào một database riêng và không sửa dữ liệu đang chạy.
+5. Chỉ sau khi snapshot đầy đủ được xác nhận mới được kích hoạt. Bộ kích hoạt hiện chỉ cho phép database trống, chép lịch và tombstone cùng ghi `SyncPullState.Cursor = watermark` và `SyncBootstrapState.State = Ready` trong một transaction; database có lịch, Outbox, tombstone hoặc trạng thái bootstrap sẽ bị từ chối. `AuditLog`, cài đặt và các bảng khác không bị xóa.
 6. Nếu tải lỗi, hủy staging và giữ nguyên database đang hoạt động.
 7. Sau bootstrap, kéo feed từ `after=watermark`; mỗi change được áp dụng cùng transaction với việc tăng cursor.
 8. Nếu server không còn giữ được phần feed sau watermark hoặc phát hiện sequence không liên tục, dừng đồng bộ và yêu cầu bootstrap lại có kiểm soát.
