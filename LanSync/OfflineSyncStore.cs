@@ -37,13 +37,31 @@ PRAGMA synchronous=FULL;
 CREATE TABLE IF NOT EXISTS Outbox(
  Sequence INTEGER PRIMARY KEY AUTOINCREMENT, OperationId TEXT NOT NULL UNIQUE,
  ClientId TEXT NOT NULL, AppointmentId TEXT NOT NULL, OperationType INTEGER NOT NULL,
- ProtectedPayload BLOB NOT NULL, ExpectedRowVersion INTEGER NULL, CreatedAtUtc TEXT NOT NULL,
+ ProtectedPayload BLOB NOT NULL, ProtectedRequestBody BLOB NULL, ExpectedRowVersion INTEGER NULL, CreatedAtUtc TEXT NOT NULL,
  AttemptCount INTEGER NOT NULL DEFAULT 0, State INTEGER NOT NULL DEFAULT 0, LastError TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS IX_Outbox_StateSequence ON Outbox(State, Sequence);
 CREATE TABLE IF NOT EXISTS SyncConflicts(
  OperationId TEXT PRIMARY KEY, AppointmentId TEXT NOT NULL, DetectedAtUtc TEXT NOT NULL,
  ServerSnapshotJson TEXT NULL, Message TEXT NOT NULL);";
                     cmd.ExecuteNonQuery();
+                }
+                // Upgrade databases created by earlier builds without exposing patient data.
+                using (var check = c.CreateCommand())
+                {
+                    check.CommandText = "PRAGMA table_info(Outbox)";
+                    bool exists = false;
+                    using (var reader = check.ExecuteReader())
+                        while (reader.Read())
+                            if (string.Equals(Convert.ToString(reader["name"]), "ProtectedRequestBody", StringComparison.OrdinalIgnoreCase))
+                                exists = true;
+                    if (!exists)
+                    {
+                        using (var alter = c.CreateCommand())
+                        {
+                            alter.CommandText = "ALTER TABLE Outbox ADD COLUMN ProtectedRequestBody BLOB NULL";
+                            alter.ExecuteNonQuery();
+                        }
+                    }
                 }
             }
         }
@@ -79,19 +97,29 @@ CREATE TABLE IF NOT EXISTS SyncConflicts(
             if (entropy == null) throw new ArgumentNullException(nameof(entropy));
             if (string.IsNullOrWhiteSpace(operationId)) operationId = Guid.NewGuid().ToString("D");
             if (string.IsNullOrWhiteSpace(payloadJson)) throw new ArgumentException("Payload không được để trống.", nameof(payloadJson));
+            string createdAtUtc = DateTime.UtcNow.ToString("o");
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            object wirePayload = serializer.DeserializeObject(payloadJson);
+            string requestBody = serializer.Serialize(new {
+                operationId = operationId, clientId = clientId, appointmentId = appointmentId,
+                operationType = type.ToString(), expectedRowVersion = expectedRowVersion,
+                createdAtUtc = createdAtUtc, payload = wirePayload
+            });
             byte[] payload = ProtectedData.Protect(Encoding.UTF8.GetBytes(payloadJson), entropy, DataProtectionScope.CurrentUser);
+            byte[] protectedBody = ProtectedData.Protect(Encoding.UTF8.GetBytes(requestBody), entropy, DataProtectionScope.CurrentUser);
             using (var cmd = connection.CreateCommand())
             {
                 cmd.Transaction = transaction;
-                cmd.CommandText = @"INSERT INTO Outbox(OperationId,ClientId,AppointmentId,OperationType,ProtectedPayload,ExpectedRowVersion,CreatedAtUtc,State)
-VALUES(@id,@client,@appointment,@type,@payload,@version,@created,@state)";
+                cmd.CommandText = @"INSERT INTO Outbox(OperationId,ClientId,AppointmentId,OperationType,ProtectedPayload,ProtectedRequestBody,ExpectedRowVersion,CreatedAtUtc,State)
+VALUES(@id,@client,@appointment,@type,@payload,@requestBody,@version,@created,@state)";
                 cmd.Parameters.AddWithValue("@id", operationId);
                 cmd.Parameters.AddWithValue("@client", clientId);
                 cmd.Parameters.AddWithValue("@appointment", appointmentId);
                 cmd.Parameters.AddWithValue("@type", (int)type);
                 cmd.Parameters.Add("@payload", DbType.Binary).Value = payload;
+                cmd.Parameters.Add("@requestBody", DbType.Binary).Value = protectedBody;
                 cmd.Parameters.AddWithValue("@version", (object)expectedRowVersion ?? DBNull.Value);
-                cmd.Parameters.AddWithValue("@created", DateTime.UtcNow.ToString("o"));
+                cmd.Parameters.AddWithValue("@created", createdAtUtc);
                 cmd.Parameters.AddWithValue("@state", (int)OfflineOperationState.Pending);
                 cmd.ExecuteNonQuery();
             }
@@ -134,13 +162,42 @@ VALUES(@id,@client,@appointment,@type,@payload,@version,@created,@state)";
                         {
                             if (!r.Read()) throw new InvalidOperationException("Không đọc được thao tác Outbox.");
                             byte[] protectedPayload = (byte[])r["ProtectedPayload"];
+                            byte[] protectedRequestBody = r["ProtectedRequestBody"] == DBNull.Value
+                                ? null : (byte[])r["ProtectedRequestBody"];
+                            string createdAt = Convert.ToString(r["CreatedAtUtc"]);
+                            string payloadJson = Encoding.UTF8.GetString(ProtectedData.Unprotect(protectedPayload, _entropy, DataProtectionScope.CurrentUser));
+                            // One-time migration for old queued rows: persist their exact wire body before first send.
+                            if (protectedRequestBody == null)
+                            {
+                                var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                                object wirePayload = serializer.DeserializeObject(payloadJson);
+                                string body = serializer.Serialize(new {
+                                    operationId = Convert.ToString(r["OperationId"]),
+                                    clientId = Convert.ToString(r["ClientId"]),
+                                    appointmentId = Convert.ToString(r["AppointmentId"]),
+                                    operationType = ((OfflineOperationType)Convert.ToInt32(r["OperationType"])).ToString(),
+                                    expectedRowVersion = r["ExpectedRowVersion"] == DBNull.Value ? (long?)null : Convert.ToInt64(r["ExpectedRowVersion"]),
+                                    createdAtUtc = DateTime.Parse(createdAt).ToUniversalTime().ToString("o"),
+                                    payload = wirePayload
+                                });
+                                protectedRequestBody = ProtectedData.Protect(Encoding.UTF8.GetBytes(body), _entropy, DataProtectionScope.CurrentUser);
+                                using (var saveBody = c.CreateCommand())
+                                {
+                                    saveBody.Transaction = tx;
+                                    saveBody.CommandText = "UPDATE Outbox SET ProtectedRequestBody=@body WHERE Sequence=@seq AND ProtectedRequestBody IS NULL";
+                                    saveBody.Parameters.Add("@body", DbType.Binary).Value = protectedRequestBody;
+                                    saveBody.Parameters.AddWithValue("@seq", sequence);
+                                    saveBody.ExecuteNonQuery();
+                                }
+                            }
                             item = new OfflineSyncOperation {
                                 OperationId = Convert.ToString(r["OperationId"]), ClientId = Convert.ToString(r["ClientId"]),
                                 AppointmentId = Convert.ToString(r["AppointmentId"]),
                                 OperationType = (OfflineOperationType)Convert.ToInt32(r["OperationType"]),
-                                PayloadJson = Encoding.UTF8.GetString(ProtectedData.Unprotect(protectedPayload, _entropy, DataProtectionScope.CurrentUser)),
+                                PayloadJson = payloadJson,
+                                RequestBody = Encoding.UTF8.GetString(ProtectedData.Unprotect(protectedRequestBody, _entropy, DataProtectionScope.CurrentUser)),
                                 ExpectedRowVersion = r["ExpectedRowVersion"] == DBNull.Value ? (long?)null : Convert.ToInt64(r["ExpectedRowVersion"]),
-                                CreatedAtUtc = DateTime.Parse(Convert.ToString(r["CreatedAtUtc"])).ToUniversalTime(),
+                                CreatedAtUtc = DateTime.Parse(createdAt).ToUniversalTime(),
                                 AttemptCount = Convert.ToInt32(r["AttemptCount"]), State = OfflineOperationState.Sending,
                                 LastError = Convert.ToString(r["LastError"])
                             };
