@@ -235,7 +235,7 @@
      <Grid>
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid.ColumnDefinitions>
-       <ColumnDefinition Width="2.1*"/><ColumnDefinition Width="2.1*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="1.5*"/>
+       <ColumnDefinition Width="1.8*"/><ColumnDefinition Width="1.8*"/><ColumnDefinition Width="0.9*"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="2.0*"/>
       </Grid.ColumnDefinitions>
       <StackPanel Grid.Column="0" Margin="0,0,8,0">
        <TextBlock Text="Từ ngày" FontSize="12" Margin="0,0,0,3"/>
@@ -259,13 +259,20 @@
         <ComboBoxItem Content="Cả ngày" IsSelected="True"/><ComboBoxItem Content="Sáng"/><ComboBoxItem Content="Chiều"/>
        </ComboBox>
       </StackPanel>
-      <StackPanel Grid.Column="3">
+      <StackPanel Grid.Column="3" Margin="0,0,8,0">
        <TextBlock Text="Tiêm thuốc cản quang" FontSize="12" Margin="0,0,0,3"/>
        <ComboBox x:Name="InjectionFilterBox" Height="30" SelectionChanged="FilterSelection_Changed">
         <ComboBoxItem Content="Tất cả" IsSelected="True"/><ComboBoxItem Content="Có tiêm"/><ComboBoxItem Content="Không tiêm"/><ComboBoxItem Content="Chưa xác định"/>
        </ComboBox>
       </StackPanel>
-      <CheckBox Grid.Row="1" Grid.ColumnSpan="4" x:Name="IncludeReturnedCheck" Content="Hiển thị cả lịch đã trả" Margin="0,8,0,0" Checked="Filter_Changed" Unchecked="Filter_Changed"/>
+      <StackPanel Grid.Column="4">
+       <TextBlock Text="Tìm kiếm" FontSize="12" Margin="0,0,0,3"/>
+       <TextBox x:Name="AppointmentSearchBox" Height="30" Padding="8,4"
+                VerticalContentAlignment="Center"
+                ToolTip="Tìm theo tên bệnh nhân, mã bệnh nhân hoặc mã chỉ định"
+                TextChanged="AppointmentSearchBox_TextChanged"/>
+      </StackPanel>
+      <CheckBox Grid.Row="1" Grid.ColumnSpan="5" x:Name="IncludeReturnedCheck" Content="Hiển thị cả lịch đã trả" Margin="0,8,0,0" Checked="Filter_Changed" Unchecked="Filter_Changed"/>
      </Grid>
     </Border>
 
