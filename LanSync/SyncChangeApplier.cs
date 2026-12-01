@@ -71,6 +71,8 @@ namespace PatientAppointmentManager.LanSync
                             AlreadyApplied = true, Cursor = cursor, Message = "Change đã được áp dụng."
                         };
                     }
+                    if (sequence != cursor + 1)
+                        throw new InvalidDataException("Change feed bị thiếu hoặc sai thứ tự; cursor chưa được cập nhật.");
 
                     if (HasUnsentLocalOperation(connection, transaction, syncId))
                     {
