@@ -39,3 +39,10 @@ Chỉ thử bằng dữ liệu giả lập. Cần IT bệnh viện phê duyệt 
 - Mật khẩu phải được kiểm tra tại máy chủ, không chỉ dựa vào việc ẩn nút trên máy khách; cần giới hạn thử sai và không ghi mật khẩu vào nhật ký.
 
 Đây là yêu cầu thiết kế đã thống nhất, chưa phải chức năng đã có. Chưa bật đồng bộ thật hoặc phát hành cho đến khi API và kiểm thử an toàn hoàn tất.
+
+
+## Chuẩn bị bảng phía máy chủ
+
+Cơ sở dữ liệu hiện được khởi tạo thêm các bảng `SyncClients`, `SyncOperations`, `SyncTombstones` và `SyncAdminAudit` để chuẩn bị quản lý máy khách, chống ghi trùng, lưu dấu xóa và nhật ký quản trị.
+
+Các bảng này mới là cấu trúc lưu trữ, chưa được API sử dụng. Việc đồng bộ hai chiều, xử lý xung đột và xóa toàn bộ có xác thực vẫn chưa triển khai. Worker tiếp tục phải tắt.
