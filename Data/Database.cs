@@ -179,29 +179,14 @@ CREATE TABLE IF NOT EXISTS SyncConflicts(
         public static string GetSyncClientId()
         {
             using (var c = new SQLiteConnection(ConnectionString))
+            using (var find = c.CreateCommand())
             {
                 c.Open();
-                using (var find = c.CreateCommand())
-                {
-                    find.CommandText = "SELECT ClientId FROM SyncClientIdentity WHERE Id=1";
-                    object value = find.ExecuteScalar();
-                    if (value != null && value != DBNull.Value) return Convert.ToString(value);
-                }
-                string id = Guid.NewGuid().ToString("D");
-                using (var tx = c.BeginTransaction())
-                using (var save = c.CreateCommand())
-                {
-                    save.Transaction = tx;
-                    save.CommandText = "INSERT OR IGNORE INTO SyncClientIdentity(Id,ClientId) VALUES(1,@id)";
-                    save.Parameters.AddWithValue("@id", id);
-                    save.ExecuteNonQuery();
-                    tx.Commit();
-                }
-                using (var read = c.CreateCommand())
-                {
-                    read.CommandText = "SELECT ClientId FROM SyncClientIdentity WHERE Id=1";
-                    return Convert.ToString(read.ExecuteScalar());
-                }
+                find.CommandText = "SELECT ClientId FROM SyncClientIdentity WHERE Id=1";
+                object value = find.ExecuteScalar();
+                if (value == null || value == DBNull.Value)
+                    throw new InvalidOperationException("Chưa khởi tạo mã máy khách đồng bộ. Hãy khởi động lại ứng dụng.");
+                return Convert.ToString(value);
             }
         }
 
