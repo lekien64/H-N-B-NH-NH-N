@@ -103,6 +103,13 @@ CREATE TABLE IF NOT EXISTS SyncConflicts(
                     cmd.ExecuteNonQuery();
                 }
 
+                using (var identity = c.CreateCommand())
+                {
+                    identity.CommandText = "INSERT OR IGNORE INTO SyncClientIdentity(Id,ClientId) VALUES(1,@id)";
+                    identity.Parameters.AddWithValue("@id", Guid.NewGuid().ToString("D"));
+                    identity.ExecuteNonQuery();
+                }
+
                 if (!ColumnExists(c, "Appointments", "Department"))
                 {
                     using (var cmd = c.CreateCommand())
