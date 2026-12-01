@@ -39,7 +39,7 @@ namespace PatientAppointmentManager.LanSync
 
             _options = options;
             _listener.Prefixes.Add(options.HttpsPrefix);
-            _json.MaxJsonLength = 4 * 1024 * 1024;
+            _json.MaxJsonLength = 16 * 1024 * 1024;
             _json.RecursionLimit = 32;
         }
 
@@ -124,6 +124,106 @@ namespace PatientAppointmentManager.LanSync
                 string apiBase = new Uri(_options.HttpsPrefix).AbsolutePath.TrimEnd('/');
                 string healthPath = apiBase + "/health";
                 string appointmentsPath = apiBase + "/appointments";
+
+                string bootstrapPath = apiBase + "/sync/bootstrap";
+                if (string.Equals(path, bootstrapPath, StringComparison.OrdinalIgnoreCase)
+                    && context.Request.HttpMethod == "GET")
+                {
+                    if (_clientRegistry == null)
+                    {
+                        WriteJson(context.Response, 403, new { error = "per_client_auth_required" });
+                        return;
+                    }
+
+                    // A single bounded snapshot is intentional for the first safe bootstrap stage.
+                    // Watermark and rows are read in one SQLite transaction; if it exceeds the
+                    // response cap, fail closed rather than returning a partial snapshot.
+                    var appointments = new List<Dictionary<string, object>>();
+                    var tombstones = new List<Dictionary<string, object>>();
+                    long watermark;
+                    string folder = System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "PatientAppointmentManager");
+                    string databasePath = System.IO.Path.Combine(folder, "appointments.db");
+                    using (var connection = new SQLiteConnection("Data Source=" + databasePath + ";Version=3;"))
+                    {
+                        connection.Open();
+                        using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
+                        {
+                            using (var command = connection.CreateCommand())
+                            {
+                                command.Transaction = transaction;
+                                command.CommandText = "SELECT COALESCE(MAX(Sequence),0) FROM SyncChanges";
+                                watermark = Convert.ToInt64(command.ExecuteScalar());
+                            }
+
+                            using (var command = connection.CreateCommand())
+                            {
+                                command.Transaction = transaction;
+                                command.CommandText = @"SELECT SyncId,RowVersion,PatientCode,PatientName,Department,
+ExamCode,ServiceName,InjectionStatus,AppointmentDate,Shift,Status,CreatedAt,ReturnedAt
+FROM Appointments ORDER BY SyncId";
+                                using (var reader = command.ExecuteReader())
+                                {
+                                    while (reader.Read())
+                                    {
+                                        var item = new Dictionary<string, object>();
+                                        for (int i = 0; i < reader.FieldCount; i++)
+                                            item[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                                        appointments.Add(item);
+                                        if (appointments.Count > 100000)
+                                            throw new InvalidDataException("Bootstrap snapshot exceeds record limit.");
+                                    }
+                                }
+                            }
+
+                            using (var command = connection.CreateCommand())
+                            {
+                                command.Transaction = transaction;
+                                command.CommandText = @"SELECT SyncId,DeletedAtUtc,RowVersion,DeletedByClientId
+FROM SyncTombstones ORDER BY SyncId";
+                                using (var reader = command.ExecuteReader())
+                                {
+                                    while (reader.Read())
+                                    {
+                                        var item = new Dictionary<string, object>();
+                                        for (int i = 0; i < reader.FieldCount; i++)
+                                            item[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                                        tombstones.Add(item);
+                                        if (tombstones.Count > 100000)
+                                            throw new InvalidDataException("Bootstrap tombstone limit exceeded.");
+                                    }
+                                }
+                            }
+
+                            var snapshot = new Dictionary<string, object>
+                            {
+                                { "snapshotId", Guid.NewGuid().ToString("D") },
+                                { "schemaVersion", 1 },
+                                { "watermark", watermark },
+                                { "generatedAtUtc", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) },
+                                { "appointmentCount", appointments.Count },
+                                { "tombstoneCount", tombstones.Count },
+                                { "appointments", appointments },
+                                { "tombstones", tombstones }
+                            };
+                            string json = _json.Serialize(snapshot);
+                            if (Encoding.UTF8.GetByteCount(json) > 12 * 1024 * 1024)
+                            {
+                                transaction.Rollback();
+                                WriteJson(context.Response, 413, new {
+                                    error = "bootstrap_snapshot_too_large",
+                                    maximumBytes = 12 * 1024 * 1024,
+                                    message = "Snapshot vượt giới hạn an toàn; chưa có dữ liệu nào được gửi."
+                                });
+                                return;
+                            }
+                            transaction.Commit();
+                            WriteRawJson(context.Response, 200, json);
+                            return;
+                        }
+                    }
+                }
 
                 string changesPath = apiBase + "/sync/changes";
                 if (string.Equals(path, changesPath, StringComparison.OrdinalIgnoreCase)
