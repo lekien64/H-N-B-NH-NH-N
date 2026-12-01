@@ -14,7 +14,6 @@ namespace PatientAppointmentManager.LanSync
     public sealed class SyncPairingService
     {
         private readonly string _connectionString;
-        private readonly SyncClientRegistry _registry;
 
         public SyncPairingService(string databasePath = null)
         {
@@ -28,7 +27,6 @@ namespace PatientAppointmentManager.LanSync
             }
 
             _connectionString = "Data Source=" + path + ";Version=3;";
-            _registry = new SyncClientRegistry(path);
             Initialize();
         }
 
