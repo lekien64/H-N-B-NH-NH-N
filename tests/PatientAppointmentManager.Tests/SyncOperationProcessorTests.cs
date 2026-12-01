@@ -95,6 +95,76 @@ CREATE TABLE SyncTombstones(SyncId TEXT PRIMARY KEY, DeletedAtUtc TEXT NOT NULL,
             Assert.AreEqual(0, Scalar("SELECT COUNT(*) FROM Appointments"));
         }
 
+        [TestMethod]
+        public void ChangeReturnDelete_AdvanceVersionsAndCreateTombstone()
+        {
+            string createId = Guid.NewGuid().ToString("D");
+            var create = SyncOperationRequest.ParseAndValidate(CreateBody(createId, AppointmentId), createId, ClientId);
+            _processor.Apply(create, ClientId);
+
+            string changeId = Guid.NewGuid().ToString("D");
+            var change = SyncOperationRequest.ParseAndValidate(OperationBody(changeId, AppointmentId,
+                "ChangeAppointment", 1, new {
+                    syncId = AppointmentId, appointmentDate = "2026-12-03", shift = "Chiều",
+                    expectedRowVersion = 1, rowVersion = 2
+                }), changeId, ClientId);
+            Assert.AreEqual(2L, ReadVersion(_processor.Apply(change, ClientId).ResponseJson));
+
+            string returnId = Guid.NewGuid().ToString("D");
+            var returned = SyncOperationRequest.ParseAndValidate(OperationBody(returnId, AppointmentId,
+                "ReturnAppointment", 2, new {
+                    syncId = AppointmentId, status = "Đã trả lịch", returnedAt = "2026-12-01T09:15:00",
+                    expectedRowVersion = 2, rowVersion = 3
+                }), returnId, ClientId);
+            Assert.AreEqual(3L, ReadVersion(_processor.Apply(returned, ClientId).ResponseJson));
+
+            string deleteId = Guid.NewGuid().ToString("D");
+            var deleted = SyncOperationRequest.ParseAndValidate(OperationBody(deleteId, AppointmentId,
+                "DeleteAppointment", 3, new {
+                    syncId = AppointmentId, deletedAt = DateTime.UtcNow.ToString("o"),
+                    expectedRowVersion = 3
+                }), deleteId, ClientId);
+            Assert.AreEqual(4L, ReadVersion(_processor.Apply(deleted, ClientId).ResponseJson));
+            Assert.AreEqual(0, Scalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(1, Scalar("SELECT COUNT(*) FROM SyncTombstones"));
+            Assert.AreEqual(4, Scalar("SELECT COUNT(*) FROM SyncOperations"));
+        }
+
+        [TestMethod]
+        public void StaleRowVersion_IsRejectedWithoutChangingAppointment()
+        {
+            string createId = Guid.NewGuid().ToString("D");
+            var create = SyncOperationRequest.ParseAndValidate(CreateBody(createId, AppointmentId), createId, ClientId);
+            _processor.Apply(create, ClientId);
+
+            string changeId = Guid.NewGuid().ToString("D");
+            var stale = SyncOperationRequest.ParseAndValidate(OperationBody(changeId, AppointmentId,
+                "ChangeAppointment", 7, new {
+                    syncId = AppointmentId, appointmentDate = "2026-12-04", shift = "Sáng",
+                    expectedRowVersion = 7, rowVersion = 8
+                }), changeId, ClientId);
+            Assert.ThrowsException<SyncOperationConflictException>(() => _processor.Apply(stale, ClientId));
+            Assert.AreEqual(1, Scalar("SELECT RowVersion FROM Appointments WHERE SyncId='" + AppointmentId + "'"));
+            Assert.AreEqual(1, Scalar("SELECT COUNT(*) FROM SyncOperations"));
+        }
+
+        private static long ReadVersion(string responseJson)
+        {
+            var data = new JavaScriptSerializer().DeserializeObject(responseJson)
+                as System.Collections.Generic.Dictionary<string, object>;
+            return Convert.ToInt64(data["rowVersion"]);
+        }
+
+        private static string OperationBody(string operationId, string appointmentId,
+            string operationType, long expectedVersion, object payload)
+        {
+            return new JavaScriptSerializer().Serialize(new {
+                operationId = operationId, clientId = ClientId, appointmentId = appointmentId,
+                operationType = operationType, expectedRowVersion = (long?)expectedVersion,
+                createdAtUtc = DateTime.UtcNow.ToString("o"), payload = payload
+            });
+        }
+
         private long Scalar(string sql)
         {
             using (var c = new SQLiteConnection(_connectionString))
