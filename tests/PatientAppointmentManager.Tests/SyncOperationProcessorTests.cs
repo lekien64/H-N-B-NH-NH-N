@@ -87,8 +87,9 @@ CREATE TABLE SyncTombstones(SyncId TEXT PRIMARY KEY, DeletedAtUtc TEXT NOT NULL,
         [TestMethod]
         public void WrongAuthenticatedClient_IsRejected()
         {
-            var request = SyncOperationRequest.ParseAndValidate(CreateBody(Guid.NewGuid().ToString("D"),
-                AppointmentId), Guid.NewGuid().ToString("D"), ClientId);
+            string operationId = Guid.NewGuid().ToString("D");
+            var request = SyncOperationRequest.ParseAndValidate(CreateBody(operationId,
+                AppointmentId), operationId, ClientId);
             Assert.ThrowsException<UnauthorizedAccessException>(() => _processor.Apply(request,
                 "33333333-3333-4333-8333-333333333333"));
             Assert.AreEqual(0, Scalar("SELECT COUNT(*) FROM Appointments"));
