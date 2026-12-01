@@ -53,3 +53,16 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 
 **Giới hạn hiện tại:** Outbox đã được ghi nguyên tử cùng thao tác tạo/đổi/trả/xóa một lịch đơn lẻ, nhưng chưa có API ghi phía máy chủ, xác thực riêng từng ClientId, giao diện trạng thái/xung đột hoặc cấu hình bật worker. Worker vẫn chưa được bật. Xóa hàng loạt hiện vẫn là thao tác dọn dữ liệu cục bộ, chưa phát sinh sự kiện xóa đồng bộ; không dùng chức năng này khi đã kết nối nhiều máy cho đến khi có quy trình dọn dữ liệu toàn hệ thống an toàn.
 - Chưa có kiểm thử tích hợp hai máy Windows 7/11. Không sử dụng để vận hành.
+
+
+## Quy tắc quyền dữ liệu và xóa toàn bộ lịch (yêu cầu đã chốt)
+
+- Các máy khách được ngang quyền đối với nghiệp vụ lịch: tạo lịch, đổi lịch, trả hẹn và xóa từng lịch đơn lẻ. Không phân vai trò máy khách theo kiểu máy này chỉ xem còn máy khác được sửa.
+- Máy chủ là nơi lưu dữ liệu lịch chính thức. Máy khách gửi thao tác qua API HTTPS; máy chủ kiểm tra, ghi nhận và là nguồn dữ liệu để các máy cùng đọc/đồng bộ. Không chia sẻ file SQLite qua SMB.
+- Xóa từng lịch đơn lẻ vẫn là thao tác nghiệp vụ đồng bộ, có kiểm tra RowVersion và tombstone để tránh lịch cũ bị đồng bộ ngược trở lại.
+- Xóa toàn bộ lịch là quyền quản trị riêng của máy chủ. Máy khách không có API hoặc quyền thực hiện thao tác này; chỉ giao diện quản trị chạy trực tiếp trên máy chủ mới được phép yêu cầu xóa.
+- Trước khi xóa toàn bộ, máy chủ phải yêu cầu nhập đúng mật khẩu cố định `0000`, sau đó hiển thị xác nhận cuối cùng kèm số lượng lịch bị ảnh hưởng. Sai mật khẩu hoặc hủy xác nhận thì tuyệt đối không xóa.
+- Việc kiểm tra quyền và mật khẩu phải nằm ở phía máy chủ, không chỉ ẩn nút trên giao diện máy khách. Không được tạo endpoint xóa toàn bộ có thể gọi từ máy khách.
+- Mật khẩu `0000` là yêu cầu vận hành đã chọn nhưng có độ mạnh thấp; cần giới hạn số lần thử, không ghi mật khẩu vào log và chỉ cho phép thao tác từ phiên quản trị cục bộ trên máy chủ.
+
+**Trạng thái:** Đây là đặc tả đã chốt, chưa phải chức năng đã triển khai. API ghi, quản lý quyền và luồng xóa toàn bộ vẫn phải được phát triển và kiểm thử bằng dữ liệu giả lập trước khi bật Worker.
