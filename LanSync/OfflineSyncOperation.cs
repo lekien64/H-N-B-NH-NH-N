@@ -1,7 +1,7 @@
 using System;
 namespace PatientAppointmentManager.LanSync
 {
-    public enum OfflineOperationType { CreateAppointment = 1, ChangeAppointment = 2, ReturnAppointment = 3 }
+    public enum OfflineOperationType { CreateAppointment = 1, ChangeAppointment = 2, ReturnAppointment = 3, DeleteAppointment = 4 }
     public enum OfflineOperationState { Pending = 0, Sending = 1, Synced = 2, Conflict = 3, Failed = 4 }
     public sealed class OfflineSyncOperation
     {
