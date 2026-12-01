@@ -60,6 +60,7 @@ namespace PatientAppointmentManager
         }
 
         private string CurrentPerformanceMode = "low";
+        private DataView _appointmentsView;
 
         // Theo dõi kết quả đơn lẻ xuất hiện tự động trên trang bệnh viện.
         private DispatcherTimer _singlePatientWatchTimer;
@@ -2144,7 +2145,9 @@ namespace PatientAppointmentManager
                     injectionFilter);
 
                 ConfigureAppointmentsGrid(visibleData);
-                AppointmentsGrid.ItemsSource = visibleData.DefaultView;
+                _appointmentsView = visibleData.DefaultView;
+                AppointmentsGrid.ItemsSource = _appointmentsView;
+                ApplyAppointmentSearchFilter();
 
                 TotalCountText.Text = totalCount + " ca";
                 TotalInjectionCountText.Text = totalInjectionCount.ToString();
@@ -2325,7 +2328,52 @@ namespace PatientAppointmentManager
             ActiveCountText.Text = "0 ca";
             ActiveInjectionCountText.Text = "0";
             ActiveNoInjectionCountText.Text = "0";
+            _appointmentsView = null;
             AppointmentsGrid.ItemsSource = null;
+        }
+
+        private void AppointmentSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (IsLoaded)
+                ApplyAppointmentSearchFilter();
+        }
+
+        private void ApplyAppointmentSearchFilter()
+        {
+            if (_appointmentsView == null)
+                return;
+
+            string search = AppointmentSearchBox == null ? "" : AppointmentSearchBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(search))
+            {
+                _appointmentsView.RowFilter = "";
+                return;
+            }
+
+            string value = EscapeDataViewLikeValue(search);
+            string pattern = "'%" + value + "%'";
+            _appointmentsView.RowFilter =
+                "[Tên bệnh nhân] LIKE " + pattern +
+                " OR [Mã BN] LIKE " + pattern +
+                " OR [Mã chỉ định] LIKE " + pattern;
+        }
+
+        private static string EscapeDataViewLikeValue(string value)
+        {
+            var escaped = new StringBuilder();
+            foreach (char character in value ?? "")
+            {
+                switch (character)
+                {
+                    case '\'': escaped.Append("''"); break;
+                    case '%': escaped.Append("[%]"); break;
+                    case '*': escaped.Append("[*]"); break;
+                    case '[': escaped.Append("[[]"); break;
+                    case ']': escaped.Append("[]]"); break;
+                    default: escaped.Append(character); break;
+                }
+            }
+            return escaped.ToString();
         }
 
         private void Refresh_Click(object sender, RoutedEventArgs e)
