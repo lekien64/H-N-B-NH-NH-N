@@ -38,7 +38,9 @@ CREATE TABLE SyncOperations(OperationId TEXT PRIMARY KEY, ClientId TEXT NOT NULL
  AppointmentSyncId TEXT NOT NULL, OperationType INTEGER NOT NULL, RequestHash TEXT NOT NULL,
  ResponseJson TEXT NOT NULL, AppliedAtUtc TEXT NOT NULL);
 CREATE TABLE SyncTombstones(SyncId TEXT PRIMARY KEY, DeletedAtUtc TEXT NOT NULL,
- RowVersion INTEGER NOT NULL, DeletedByClientId TEXT NOT NULL);";
+ RowVersion INTEGER NOT NULL, DeletedByClientId TEXT NOT NULL);
+CREATE TABLE SyncChanges(Sequence INTEGER PRIMARY KEY AUTOINCREMENT, SyncId TEXT NOT NULL,
+ ChangeType TEXT NOT NULL, RowVersion INTEGER NOT NULL, SnapshotJson TEXT NOT NULL, ChangedAtUtc TEXT NOT NULL);";
                     cmd.ExecuteNonQuery();
                 }
             }
@@ -128,6 +130,8 @@ CREATE TABLE SyncTombstones(SyncId TEXT PRIMARY KEY, DeletedAtUtc TEXT NOT NULL,
             Assert.AreEqual(0, Scalar("SELECT COUNT(*) FROM Appointments"));
             Assert.AreEqual(1, Scalar("SELECT COUNT(*) FROM SyncTombstones"));
             Assert.AreEqual(4, Scalar("SELECT COUNT(*) FROM SyncOperations"));
+            Assert.AreEqual(4, Scalar("SELECT COUNT(*) FROM SyncChanges"));
+            Assert.AreEqual(1, Scalar("SELECT COUNT(*) FROM SyncChanges WHERE ChangeType='delete'"));
         }
 
         [TestMethod]
