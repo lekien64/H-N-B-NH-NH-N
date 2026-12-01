@@ -210,3 +210,13 @@ Workflow Windows đã được bổ sung bước chạy test. Mã kiểm thử �
 - Processor vẫn ghi thao tác và idempotency record trong cùng transaction SQLite.
 
 **Chưa bật trong ứng dụng:** Chưa có cấu hình UI để truyền `enableWriteApi: true`, chưa có kiểm thử HTTP end-to-end qua chứng thư HTTPS, chưa có change feed/pull, chưa có conflict UI. Vì vậy không bật cờ này trên máy đang lưu lịch thật và không bật Worker. Trước khi sử dụng phải xác minh TLS/chứng thư và kiểm thử nhiều máy trên dữ liệu giả.
+
+
+## Change feed phía máy chủ (đã thêm nền tảng)
+
+- Thêm bảng `SyncChanges` có Sequence tăng đơn điệu làm cursor, SyncId, loại thay đổi, RowVersion, snapshot JSON và thời điểm UTC.
+- Processor ghi change feed trong cùng transaction với thao tác lịch và idempotency record. Tạo/đổi/trả phát snapshot upsert; xóa phát tombstone snapshot.
+- Thêm API đọc `GET /api/v1/sync/changes?after={cursor}&limit={1..500}`; mọi request cần Bearer token hợp lệ. API trả danh sách thay đổi, `nextCursor` và `hasMore`.
+- Cursor không dựa trên thời gian máy khách, tránh bỏ sót thay đổi do lệch đồng hồ.
+
+**Chưa hoàn tất đồng bộ hai chiều:** Chưa có client pull worker, chưa có cơ chế áp dụng snapshot vào SQLite cục bộ mà không phát sinh Outbox, chưa có lưu cursor bền vững hoặc xử lý lịch đã chỉnh sửa offline. API đọc change feed mới là một nửa đường đi. Không bật Worker và không dùng vận hành nhiều máy ở giai đoạn này.
