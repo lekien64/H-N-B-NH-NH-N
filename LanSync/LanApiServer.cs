@@ -72,7 +72,8 @@ namespace PatientAppointmentManager.LanSync
                     "Data Source=" + databasePath + ";Version=3;");
             }
             _listener.Prefixes.Add(httpsPrefix);
-            _json.MaxJsonLength = 4 * 1024 * 1024;
+            // Bootstrap responses are capped at 12 MiB; allow serializer headroom for that cap.
+            _json.MaxJsonLength = 16 * 1024 * 1024;
             _json.RecursionLimit = 32;
         }
 
@@ -172,7 +173,7 @@ FROM Appointments ORDER BY SyncId";
                                             item[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
                                         appointments.Add(item);
                                         if (appointments.Count > 100000)
-                                            throw new InvalidDataException("Bootstrap snapshot exceeds record limit.");
+                                            throw new BootstrapSnapshotTooLargeException();
                                     }
                                 }
                             }
@@ -191,7 +192,7 @@ FROM SyncTombstones ORDER BY SyncId";
                                             item[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
                                         tombstones.Add(item);
                                         if (tombstones.Count > 100000)
-                                            throw new InvalidDataException("Bootstrap tombstone limit exceeded.");
+                                            throw new BootstrapSnapshotTooLargeException();
                                     }
                                 }
                             }
@@ -426,11 +427,27 @@ FROM SyncChanges WHERE Sequence>@after ORDER BY Sequence LIMIT @limit";
 
                 WriteJson(context.Response, 404, new { error = "not_found" });
             }
+            catch (BootstrapSnapshotTooLargeException)
+            {
+                try
+                {
+                    WriteJson(context.Response, 413, new {
+                        error = "bootstrap_snapshot_too_large",
+                        maximumRecordsPerCollection = 100000,
+                        message = "Snapshot vượt giới hạn số bản ghi; chưa có dữ liệu nào được gửi."
+                    });
+                }
+                catch { }
+            }
             catch (Exception)
             {
                 // Never return exception details or patient data to remote clients.
                 try { WriteJson(context.Response, 500, new { error = "server_error" }); } catch { }
             }
+        }
+
+        private sealed class BootstrapSnapshotTooLargeException : Exception
+        {
         }
 
         private string AuthenticateClient(HttpListenerRequest request)
