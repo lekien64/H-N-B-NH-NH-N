@@ -44,7 +44,7 @@ Quy tắc chung:
 Payload bắt buộc:
 
 - `syncId`: phải bằng appointmentId.
-- `createdAt`: thời điểm tạo lịch, bắt buộc có giá trị không rỗng.
+- `createdAt`: thời điểm tạo lịch theo định dạng cục bộ hiện tại `yyyy-MM-ddTHH:mm:ss`.
 - `patientCode`, `patientName`, `department`, `examCode`, `serviceName`, `injectionStatus`.
 - `appointmentDate`: `yyyy-MM-dd`.
 - `shift`.
@@ -70,7 +70,7 @@ Payload bắt buộc:
 
 - `syncId`.
 - `status`: chỉ chấp nhận `Đã trả lịch`.
-- `returnedAt`.
+- `returnedAt`: thời điểm trả lịch theo định dạng cục bộ hiện tại `yyyy-MM-ddTHH:mm:ss`.
 - `expectedRowVersion`.
 - `rowVersion`: phải bằng expectedRowVersion + 1.
 
@@ -81,7 +81,7 @@ Chỉ trả lịch đang `Đã hẹn`; cập nhật trạng thái, ReturnedAt v�
 Payload bắt buộc:
 
 - `syncId`.
-- `deletedAt` theo ISO 8601 UTC.
+- `deletedAt` theo ISO 8601 UTC, có offset bằng `+00:00` hoặc `Z`.
 - `expectedRowVersion`.
 
 Máy chủ kiểm tra RowVersion hiện tại trước khi xóa. Trong cùng transaction, ghi SyncTombstones với RowVersion kế tiếp và DeletedByClientId, xóa bản ghi Appointments và ghi SyncOperations. Tombstone phải tồn tại lâu dài trong luồng đồng bộ để chặn thao tác cũ làm sống lại lịch. Xóa từng lịch được phép cho máy đã ghép đôi; xóa hàng loạt tuyệt đối không thuộc API này.
