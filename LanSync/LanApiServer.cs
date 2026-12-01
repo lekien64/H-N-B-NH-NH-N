@@ -21,6 +21,7 @@ namespace PatientAppointmentManager.LanSync
     {
         private readonly HttpListener _listener = new HttpListener();
         private readonly LanServerOptions _options;
+        private readonly SyncClientRegistry _clientRegistry;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private CancellationTokenSource _stop;
 
@@ -34,6 +35,28 @@ namespace PatientAppointmentManager.LanSync
 
             _options = options;
             _listener.Prefixes.Add(options.HttpsPrefix);
+            _json.MaxJsonLength = 4 * 1024 * 1024;
+            _json.RecursionLimit = 32;
+        }
+
+        /// <summary>
+        /// Per-client authentication mode. All registered clients have equal read permissions.
+        /// Write endpoints remain disabled until atomic server-side operation processing is complete.
+        /// </summary>
+        public LanApiServer(string httpsPrefix, SyncClientRegistry clientRegistry)
+        {
+            Uri uri;
+            if (string.IsNullOrWhiteSpace(httpsPrefix)
+                || !Uri.TryCreate(httpsPrefix, UriKind.Absolute, out uri)
+                || uri.Scheme != Uri.UriSchemeHttps
+                || uri.IsLoopback
+                || !httpsPrefix.EndsWith("/", StringComparison.Ordinal))
+                throw new ArgumentException("Máy chủ LAN bắt buộc dùng HTTPS prefix hợp lệ.", nameof(httpsPrefix));
+            if (clientRegistry == null) throw new ArgumentNullException(nameof(clientRegistry));
+
+            _options = new LanServerOptions { HttpsPrefix = httpsPrefix };
+            _clientRegistry = clientRegistry;
+            _listener.Prefixes.Add(httpsPrefix);
             _json.MaxJsonLength = 4 * 1024 * 1024;
             _json.RecursionLimit = 32;
         }
@@ -75,7 +98,8 @@ namespace PatientAppointmentManager.LanSync
         {
             try
             {
-                if (!IsAuthorized(context.Request))
+                string authenticatedClientId = AuthenticateClient(context.Request);
+                if (authenticatedClientId == null)
                 {
                     WriteJson(context.Response, 401, new { error = "unauthorized" });
                     return;
@@ -101,7 +125,10 @@ namespace PatientAppointmentManager.LanSync
                 if (string.Equals(path, appointmentsPath, StringComparison.OrdinalIgnoreCase)
                     && context.Request.HttpMethod == "GET")
                 {
-                    if (_options.Role != "scheduler" && _options.Role != "returner" && _options.Role != "admin")
+                    // Per-client registry mode deliberately gives every paired workstation
+                    // equal appointment-read permissions. Legacy mode retains its old role check.
+                    if (_clientRegistry == null
+                        && _options.Role != "scheduler" && _options.Role != "returner" && _options.Role != "admin")
                     {
                         WriteJson(context.Response, 403, new { error = "forbidden" });
                         return;
@@ -166,13 +193,19 @@ namespace PatientAppointmentManager.LanSync
             }
         }
 
-        private bool IsAuthorized(HttpListenerRequest request)
+        private string AuthenticateClient(HttpListenerRequest request)
         {
             string value = request.Headers["Authorization"] ?? "";
             const string prefix = "Bearer ";
-            if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
             string supplied = value.Substring(prefix.Length).Trim();
-            return FixedTimeEquals(supplied, _options.ProtectedToken);
+
+            if (_clientRegistry != null)
+                return _clientRegistry.Authenticate(supplied);
+
+            return FixedTimeEquals(supplied, _options.ProtectedToken)
+                ? _options.ClientId
+                : null;
         }
 
         private static bool FixedTimeEquals(string left, string right)
