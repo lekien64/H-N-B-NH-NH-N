@@ -8,6 +8,9 @@ on:
       - feature/v0.2-cefsharp-browser
       - feature/restore-merge
       - feature/appointment-search
+  pull_request:
+    branches:
+      - feature/restore-merge
 
 jobs:
   build:
