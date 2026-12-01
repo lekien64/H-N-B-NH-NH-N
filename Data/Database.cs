@@ -74,6 +74,31 @@ CREATE TABLE IF NOT EXISTS AuditLog(
     Action TEXT NOT NULL,
     ActionAt TEXT NOT NULL,
     Note TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS SyncClientIdentity(
+    Id INTEGER PRIMARY KEY CHECK(Id=1),
+    ClientId TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS Outbox(
+    Sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    OperationId TEXT NOT NULL UNIQUE,
+    ClientId TEXT NOT NULL,
+    AppointmentId TEXT NOT NULL,
+    OperationType INTEGER NOT NULL,
+    ProtectedPayload BLOB NOT NULL,
+    ExpectedRowVersion INTEGER NULL,
+    CreatedAtUtc TEXT NOT NULL,
+    AttemptCount INTEGER NOT NULL DEFAULT 0,
+    State INTEGER NOT NULL DEFAULT 0,
+    LastError TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS IX_Outbox_StateSequence ON Outbox(State, Sequence);
+CREATE TABLE IF NOT EXISTS SyncConflicts(
+    OperationId TEXT PRIMARY KEY,
+    AppointmentId TEXT NOT NULL,
+    DetectedAtUtc TEXT NOT NULL,
+    ServerSnapshotJson TEXT NULL,
+    Message TEXT NOT NULL
 );";
                     cmd.ExecuteNonQuery();
                 }
@@ -142,6 +167,54 @@ CREATE TABLE IF NOT EXISTS AuditLog(
                     index.ExecuteNonQuery();
                 }
             }
+        }
+
+        public static string GetSyncClientId()
+        {
+            using (var c = new SQLiteConnection(ConnectionString))
+            {
+                c.Open();
+                using (var find = c.CreateCommand())
+                {
+                    find.CommandText = "SELECT ClientId FROM SyncClientIdentity WHERE Id=1";
+                    object value = find.ExecuteScalar();
+                    if (value != null && value != DBNull.Value) return Convert.ToString(value);
+                }
+                string id = Guid.NewGuid().ToString("D");
+                using (var tx = c.BeginTransaction())
+                using (var save = c.CreateCommand())
+                {
+                    save.Transaction = tx;
+                    save.CommandText = "INSERT OR IGNORE INTO SyncClientIdentity(Id,ClientId) VALUES(1,@id)";
+                    save.Parameters.AddWithValue("@id", id);
+                    save.ExecuteNonQuery();
+                    tx.Commit();
+                }
+                using (var read = c.CreateCommand())
+                {
+                    read.CommandText = "SELECT ClientId FROM SyncClientIdentity WHERE Id=1";
+                    return Convert.ToString(read.ExecuteScalar());
+                }
+            }
+        }
+
+        private static byte[] GetSyncEntropy(string clientId)
+        {
+            return System.Text.Encoding.UTF8.GetBytes("SoHenCT.OfflineSync.v1|" + clientId);
+        }
+
+        private static string SerializeSyncPayload(object payload)
+        {
+            return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(payload);
+        }
+
+        private static void EnqueueSync(SQLiteConnection c, SQLiteTransaction tx, string syncId,
+            PatientAppointmentManager.LanSync.OfflineOperationType type, object payload, long? expectedVersion)
+        {
+            string clientId = GetSyncClientId();
+            PatientAppointmentManager.LanSync.OfflineSyncStore.EnqueueInTransaction(
+                c, tx, GetSyncEntropy(clientId), Guid.NewGuid().ToString("D"), clientId,
+                syncId, type, SerializeSyncPayload(payload), expectedVersion);
         }
 
         private static bool ColumnExists(
@@ -388,6 +461,14 @@ VALUES
                     cmd.Parameters.AddWithValue("@now", DateTime.Now.ToString("s"));
 
                     cmd.ExecuteNonQuery();
+                    EnqueueSync(c, tx, a.SyncId,
+                        PatientAppointmentManager.LanSync.OfflineOperationType.CreateAppointment,
+                        new {
+                            syncId = a.SyncId, patientCode = a.PatientCode ?? "", patientName = a.PatientName ?? "",
+                            department = a.Department ?? "", examCode = a.ExamCode ?? "", serviceName = a.ServiceName ?? "",
+                            injectionStatus = a.InjectionStatus ?? "", appointmentDate = a.AppointmentDate.ToString("yyyy-MM-dd"),
+                            shift = a.Shift ?? "", status = "Đã hẹn", createdAt = DateTime.Now.ToString("s"), rowVersion = 1
+                        }, null);
                     tx.Commit();
                 }
             }
@@ -536,6 +617,20 @@ ORDER BY
                 using (var cmd = c.CreateCommand())
                 {
                     cmd.Transaction = tx;
+                    string syncId;
+                    long expectedVersion;
+                    using (var current = c.CreateCommand())
+                    {
+                        current.Transaction = tx;
+                        current.CommandText = "SELECT SyncId, RowVersion FROM Appointments WHERE Id=@id AND Status='Đã hẹn'";
+                        current.Parameters.AddWithValue("@id", id);
+                        using (var reader = current.ExecuteReader())
+                        {
+                            if (!reader.Read()) throw new InvalidOperationException("Lịch không còn hiệu lực hoặc đã được trả hẹn.");
+                            syncId = Convert.ToString(reader["SyncId"]);
+                            expectedVersion = Convert.ToInt64(reader["RowVersion"]);
+                        }
+                    }
                     cmd.CommandText = @"UPDATE Appointments
 SET AppointmentDate=@date, Shift=@shift, RowVersion=RowVersion+1
 WHERE Id=@id AND Status='Đã hẹn'";
@@ -554,6 +649,11 @@ VALUES(@id, 'Đổi lịch', @now, @note)";
                         log.Parameters.AddWithValue("@note", appointmentDate.ToString("dd/MM/yyyy") + " - " + (shift ?? ""));
                         log.ExecuteNonQuery();
                     }
+                    EnqueueSync(c, tx, syncId,
+                        PatientAppointmentManager.LanSync.OfflineOperationType.ChangeAppointment,
+                        new { syncId = syncId, appointmentDate = appointmentDate.Date.ToString("yyyy-MM-dd"),
+                            shift = shift ?? "", expectedRowVersion = expectedVersion, rowVersion = expectedVersion + 1 },
+                        expectedVersion);
                     tx.Commit();
                 }
             }
@@ -709,6 +809,20 @@ VALUES(@id, 'Đổi lịch', @now, @note)";
                 using (var cmd = c.CreateCommand())
                 {
                     cmd.Transaction = tx;
+                    string syncId;
+                    long expectedVersion;
+                    using (var current = c.CreateCommand())
+                    {
+                        current.Transaction = tx;
+                        current.CommandText = "SELECT SyncId, RowVersion FROM Appointments WHERE Id=@id AND Status='Đã hẹn'";
+                        current.Parameters.AddWithValue("@id", id);
+                        using (var reader = current.ExecuteReader())
+                        {
+                            if (!reader.Read()) throw new InvalidOperationException("Lịch không tồn tại hoặc đã được trả trước đó.");
+                            syncId = Convert.ToString(reader["SyncId"]);
+                            expectedVersion = Convert.ToInt64(reader["RowVersion"]);
+                        }
+                    }
 
                     cmd.CommandText = @"
 UPDATE Appointments
@@ -744,7 +858,11 @@ VALUES
                         log.Parameters.AddWithValue("@now", DateTime.Now.ToString("s"));
                         log.ExecuteNonQuery();
                     }
-
+                    EnqueueSync(c, tx, syncId,
+                        PatientAppointmentManager.LanSync.OfflineOperationType.ReturnAppointment,
+                        new { syncId = syncId, status = "Đã trả lịch", returnedAt = DateTime.Now.ToString("s"),
+                            expectedRowVersion = expectedVersion, rowVersion = expectedVersion + 1 },
+                        expectedVersion);
                     tx.Commit();
                 }
             }
