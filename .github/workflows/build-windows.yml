@@ -37,6 +37,18 @@ jobs:
             throw "MSBuild failed: $LASTEXITCODE"
           }
 
+      # Run isolated LAN sync processor tests with synthetic patient data
+      - name: Test LAN sync processor
+        shell: pwsh
+        run: |
+          dotnet test tests/PatientAppointmentManager.Tests/PatientAppointmentManager.Tests.csproj `
+            --configuration Release `
+            --logger "console;verbosity=normal"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "LAN sync tests failed: $LASTEXITCODE"
+          }
+
       # 4. Tìm và thu thập file ứng dụng
       - name: Locate and collect SoHenBN files
         shell: pwsh
