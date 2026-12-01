@@ -183,3 +183,15 @@ Lớp này chỉ xác thực dữ liệu đầu vào, **không mở endpoint và
 - Tombstone được kiểm tra trước các thao tác để chặn lịch đã xóa bị tạo/sửa/trả lại từ request cũ.
 
 **Giới hạn quan trọng:** Processor hiện chưa được nối vào `LanApiServer`; endpoint POST/PUT/DELETE vẫn trả HTTP 501. Chưa có test project/integration tests, chưa xác minh hai request đồng thời trên SQLite, chưa có change feed/tombstone download, UI xử lý xung đột hoặc cấu hình chứng thư HTTPS. Không bật worker và không dùng dữ liệu bệnh nhân thật. Cần kiểm thử tự động trước khi nối endpoint.
+
+
+## Cập nhật kiểm thử tự động (đang xác minh CI)
+
+Đã tạo project `tests/PatientAppointmentManager.Tests` chạy trên Windows runner với .NET Framework 4.8, dùng SQLite tạm và dữ liệu giả lập. Các kiểm thử hiện có:
+- Tạo lịch và gửi lại cùng OperationId: chỉ có một bản ghi, response replay đánh dấu `replayed=true`.
+- Dùng lại OperationId với request body khác: bị từ chối xung đột.
+- ClientId đã xác thực không khớp request: bị từ chối, không ghi lịch.
+
+Workflow Windows đã được bổ sung bước chạy test. Mã kiểm thử được loại khỏi compile của ứng dụng WPF chính. Cần chờ CI xác nhận trên commit mới nhất; chưa được coi là test đã đạt cho tới khi job xanh.
+
+**Các việc vẫn phải làm trước khi bật đồng bộ:** test Change/Return/Delete và RowVersion; test cạnh tranh hai request; API change feed có cursor và tombstone; client pull/apply an toàn không phát sinh Outbox vòng lặp; giao diện xem trạng thái/xung đột; cấu hình TLS và ghép đôi đã xác minh chứng thư. Worker tiếp tục ở trạng thái chưa được khởi chạy tự động.
