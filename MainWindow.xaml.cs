@@ -635,6 +635,7 @@ namespace PatientAppointmentManager
         private bool ChooseRestoreMode(string backupName, out bool mergeMode)
         {
             mergeMode = false;
+            bool selectedMergeMode = false;
             var dialog = new Window
             {
                 Title = "Chọn cách khôi phục dữ liệu",
@@ -657,9 +658,11 @@ namespace PatientAppointmentManager
             var cancel = new Button { Content = "Hủy", Width = 85, Height = 32, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
             var ok = new Button { Content = "Tiếp tục", Width = 100, Height = 32, IsDefault = true };
             buttons.Children.Add(cancel); buttons.Children.Add(ok); panel.Children.Add(buttons);
-            ok.Click += (sender, args) => { mergeMode = merge.IsChecked == true; dialog.DialogResult = true; };
+            ok.Click += (sender, args) => { selectedMergeMode = merge.IsChecked == true; dialog.DialogResult = true; };
             dialog.Content = panel;
-            return dialog.ShowDialog() == true;
+            bool accepted = dialog.ShowDialog() == true;
+            if (accepted) mergeMode = selectedMergeMode;
+            return accepted;
         }
 
         private void OpenDataFolder_Click(object sender, RoutedEventArgs e)
