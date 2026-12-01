@@ -183,6 +183,30 @@ CREATE TABLE SyncTombstones(
                 check.CommandText = "PRAGMA integrity_check";
                 Assert.AreEqual("ok", Convert.ToString(check.ExecuteScalar()));
             }
+
+            // Repair the deliberately broken destination constraint and retry using
+            // the same validated snapshot. The failed attempt must not poison staging.
+            using (var connection = new SQLiteConnection(_liveConnectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = @"
+DROP TABLE SyncTombstones;
+CREATE TABLE SyncTombstones(
+ SyncId TEXT PRIMARY KEY, DeletedAtUtc TEXT NOT NULL, RowVersion INTEGER NOT NULL,
+ DeletedByClientId TEXT NOT NULL);";
+                command.ExecuteNonQuery();
+            }
+
+            SyncBootstrapImportResult retry = importer.Activate(
+                _liveConnectionString, "https://server.example/api/v1/");
+
+            Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM SyncTombstones"));
+            Assert.AreEqual(12L, LiveScalar("SELECT Cursor FROM SyncPullState"));
+            Assert.AreEqual("Ready", LiveText("SELECT State FROM SyncBootstrapState"));
+            Assert.AreEqual("Activated", Text("SELECT State FROM BootstrapStageInfo"));
+            Assert.IsTrue(File.Exists(retry.BackupPath));
         }
 
         [TestMethod]
