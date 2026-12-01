@@ -1,5 +1,5 @@
 
-name: Build SoHenBN
+name: Build SoHenBN # Includes appointment search validation
 
 on:
   workflow_dispatch:
