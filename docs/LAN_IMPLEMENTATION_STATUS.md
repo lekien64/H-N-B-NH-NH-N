@@ -111,3 +111,15 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Khi ghép đôi thành công, token gốc chỉ được trả về một lần từ phương thức Pair. Mã gọi trong tương lai phải truyền token qua HTTPS và lưu bằng credential store; không ghi token ra log.
 
 **Giới hạn và điều kiện trước khi sử dụng:** Chưa có UI tạo/nhập mã, chưa có endpoint ghép đôi HTTPS, chưa có quy trình xác nhận danh tính máy chủ/chứng thư ở máy khách, chưa có giao diện thu hồi và chưa có kiểm thử hai máy. Mã ghép đôi 8 chữ số chỉ được tạo từ phiên quản trị cục bộ đáng tin cậy, không được phơi ra Internet hoặc endpoint không xác thực. Không coi chức năng ghép đôi LAN là đã sẵn sàng vận hành.
+
+
+## API đọc dùng xác thực token riêng từng máy
+
+Đã bổ sung overload constructor cho `LanApiServer` nhận HTTPS prefix và `SyncClientRegistry`:
+
+- Request Bearer token được xác thực qua hash token trong `SyncClients`; token không xác định hoặc đã thu hồi nhận HTTP 401.
+- Chế độ registry không kiểm tra vai trò scheduler/returner/admin: mọi máy đã ghép đôi có quyền đọc lịch ngang nhau.
+- Constructor cũ dùng `LanServerOptions` vẫn được giữ để không phá vỡ tích hợp hiện tại; chế độ cũ tiếp tục dùng token chung và kiểm tra role cũ.
+- API POST/PUT/DELETE vẫn trả HTTP 501, không có đường ghi dữ liệu mới được bật.
+
+**Lưu ý:** Đây là thay đổi lớp API, chưa nối máy chủ vào vòng đời ứng dụng, chưa có giao diện ghép đôi và chưa chuyển danh sách lịch trên giao diện sang API. Khi khởi tạo chế độ registry, ứng dụng phải gọi `Database.Initialize()` trước để bảo đảm schema tồn tại. Chưa coi tính năng LAN là sẵn sàng triển khai.
