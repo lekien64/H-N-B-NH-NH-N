@@ -88,7 +88,7 @@ Máy chủ kiểm tra RowVersion hiện tại trước khi xóa. Trong cùng tra
 
 ## 3. Response
 
-Thành công lần đầu hoặc replay idempotent: HTTP 200, cùng response JSON đã lưu.
+Thành công lần đầu hoặc replay idempotent: HTTP 200. Các trường kết quả nghiệp vụ được giữ nguyên; trường `replayed` là `false` ở lần áp dụng đầu tiên và `true` ở các lần replay. Máy chủ giữ response gốc bất biến trong `SyncOperations` và tạo cờ replay cho từng response gửi ra.
 
 ```json
 {
@@ -100,7 +100,7 @@ Thành công lần đầu hoặc replay idempotent: HTTP 200, cùng response JSO
 }
 ```
 
-Khi replay, `replayed` là true. Nội dung nghiệp vụ còn lại phải giống kết quả lần đầu.
+Khi replay, `replayed` là true. `operationId`, `appointmentId`, `applied` và `rowVersion` phải giống kết quả lần đầu; không chạy lại thao tác nghiệp vụ.
 
 Mã lỗi dự kiến:
 
