@@ -17,9 +17,9 @@ namespace PatientAppointmentManager.LanSync
         {
             if (string.IsNullOrWhiteSpace(clientId)) throw new ArgumentException("ClientId không được để trống.", nameof(clientId));
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "PatientAppointmentManager", "OfflineSync");
+                "PatientAppointmentManager");
             Directory.CreateDirectory(folder);
-            string path = Path.Combine(folder, MakeSafeFileName(clientId) + ".db");
+            string path = Path.Combine(folder, "appointments.db");
             _connectionString = "Data Source=" + path + ";Version=3;";
             _entropy = Encoding.UTF8.GetBytes("SoHenCT.OfflineSync.v1|" + clientId);
             Initialize();
@@ -54,29 +54,48 @@ CREATE TABLE IF NOT EXISTS SyncConflicts(
             if (string.IsNullOrWhiteSpace(appointmentId)) throw new ArgumentException("AppointmentId không được để trống.", nameof(appointmentId));
             if (string.IsNullOrWhiteSpace(clientId)) throw new ArgumentException("ClientId không được để trống.", nameof(clientId));
             string id = Guid.NewGuid().ToString("D");
-            byte[] payload = ProtectedData.Protect(Encoding.UTF8.GetBytes(payloadJson), _entropy, DataProtectionScope.CurrentUser);
             using (var c = new SQLiteConnection(_connectionString))
             {
                 c.Open();
                 using (var tx = c.BeginTransaction())
-                using (var cmd = c.CreateCommand())
                 {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = @"INSERT INTO Outbox(OperationId,ClientId,AppointmentId,OperationType,ProtectedPayload,ExpectedRowVersion,CreatedAtUtc,State)
-VALUES(@id,@client,@appointment,@type,@payload,@version,@created,@state)";
-                    cmd.Parameters.AddWithValue("@id", id);
-                    cmd.Parameters.AddWithValue("@client", clientId);
-                    cmd.Parameters.AddWithValue("@appointment", appointmentId);
-                    cmd.Parameters.AddWithValue("@type", (int)type);
-                    cmd.Parameters.Add("@payload", DbType.Binary).Value = payload;
-                    cmd.Parameters.AddWithValue("@version", (object)expectedRowVersion ?? DBNull.Value);
-                    cmd.Parameters.AddWithValue("@created", DateTime.UtcNow.ToString("o"));
-                    cmd.Parameters.AddWithValue("@state", (int)OfflineOperationState.Pending);
-                    cmd.ExecuteNonQuery();
+                    EnqueueInTransaction(c, tx, _entropy, id, clientId, appointmentId, type, payloadJson, expectedRowVersion);
                     tx.Commit();
                 }
             }
             return id;
+        }
+
+        /// <summary>
+        /// Adds an Outbox item inside the caller's appointments.db transaction.
+        /// The appointment mutation and its sync intent therefore commit or roll back together.
+        /// </summary>
+        public static string EnqueueInTransaction(SQLiteConnection connection, SQLiteTransaction transaction,
+            byte[] entropy, string operationId, string clientId, string appointmentId,
+            OfflineOperationType type, string payloadJson, long? expectedRowVersion)
+        {
+            if (connection == null) throw new ArgumentNullException(nameof(connection));
+            if (transaction == null) throw new ArgumentNullException(nameof(transaction));
+            if (entropy == null) throw new ArgumentNullException(nameof(entropy));
+            if (string.IsNullOrWhiteSpace(operationId)) operationId = Guid.NewGuid().ToString("D");
+            if (string.IsNullOrWhiteSpace(payloadJson)) throw new ArgumentException("Payload không được để trống.", nameof(payloadJson));
+            byte[] payload = ProtectedData.Protect(Encoding.UTF8.GetBytes(payloadJson), entropy, DataProtectionScope.CurrentUser);
+            using (var cmd = connection.CreateCommand())
+            {
+                cmd.Transaction = transaction;
+                cmd.CommandText = @"INSERT INTO Outbox(OperationId,ClientId,AppointmentId,OperationType,ProtectedPayload,ExpectedRowVersion,CreatedAtUtc,State)
+VALUES(@id,@client,@appointment,@type,@payload,@version,@created,@state)";
+                cmd.Parameters.AddWithValue("@id", operationId);
+                cmd.Parameters.AddWithValue("@client", clientId);
+                cmd.Parameters.AddWithValue("@appointment", appointmentId);
+                cmd.Parameters.AddWithValue("@type", (int)type);
+                cmd.Parameters.Add("@payload", DbType.Binary).Value = payload;
+                cmd.Parameters.AddWithValue("@version", (object)expectedRowVersion ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@created", DateTime.UtcNow.ToString("o"));
+                cmd.Parameters.AddWithValue("@state", (int)OfflineOperationState.Pending);
+                cmd.ExecuteNonQuery();
+            }
+            return operationId;
         }
 
         public OfflineSyncOperation TryClaimNext()
