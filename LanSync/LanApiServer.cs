@@ -129,6 +129,12 @@ namespace PatientAppointmentManager.LanSync
                 if (string.Equals(path, changesPath, StringComparison.OrdinalIgnoreCase)
                     && context.Request.HttpMethod == "GET")
                 {
+                    if (_clientRegistry == null)
+                    {
+                        WriteJson(context.Response, 403, new { error = "per_client_auth_required" });
+                        return;
+                    }
+
                     long after;
                     int limit;
                     if (!long.TryParse(context.Request.QueryString["after"] ?? "0",
