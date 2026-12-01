@@ -63,6 +63,7 @@ namespace PatientAppointmentManager.LanSync
                 connection.Open();
                 using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
                 {
+                    EnsureBootstrapReady(connection, transaction, serverKey);
                     long cursor = ReadCursor(connection, transaction, serverKey);
                     if (sequence <= cursor)
                     {
@@ -119,6 +120,16 @@ CREATE TABLE IF NOT EXISTS SyncIncomingConflicts(
     DetectedAtUtc TEXT NOT NULL,
     Message TEXT NOT NULL,
     PRIMARY KEY(ServerKey, Sequence)
+);
+CREATE TABLE IF NOT EXISTS SyncBootstrapState(
+    ServerKey TEXT PRIMARY KEY,
+    State TEXT NOT NULL,
+    SnapshotId TEXT NOT NULL,
+    Watermark INTEGER NOT NULL,
+    Sha256 TEXT NOT NULL,
+    AppointmentCount INTEGER NOT NULL,
+    TombstoneCount INTEGER NOT NULL,
+    ActivatedAtUtc TEXT NOT NULL
 );";
                 command.ExecuteNonQuery();
             }
@@ -297,6 +308,22 @@ VALUES(@server,@sequence,@syncId,@snapshot,@at,@message)";
                 command.Parameters.AddWithValue("@at", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
                 command.Parameters.AddWithValue("@message", message);
                 command.ExecuteNonQuery();
+            }
+        }
+
+        private static void EnsureBootstrapReady(SQLiteConnection c, SQLiteTransaction tx, string serverKey)
+        {
+            using (var command = c.CreateCommand())
+            {
+                command.Transaction = tx;
+                command.CommandText = "SELECT State FROM SyncBootstrapState WHERE ServerKey=@server";
+                command.Parameters.AddWithValue("@server", serverKey);
+                object value = command.ExecuteScalar();
+                if (value == null || value == DBNull.Value
+                    || !string.Equals(Convert.ToString(value, CultureInfo.InvariantCulture), "Ready",
+                        StringComparison.Ordinal))
+                    throw new InvalidOperationException(
+                        "Máy trạm chưa hoàn tất bootstrap cho máy chủ này; không được áp dụng change feed.");
             }
         }
 
