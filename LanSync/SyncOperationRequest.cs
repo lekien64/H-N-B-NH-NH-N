@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 
@@ -21,6 +22,7 @@ namespace PatientAppointmentManager.LanSync
         public DateTime CreatedAtUtc { get; private set; }
         public IDictionary<string, object> Payload { get; private set; }
         public string RawJson { get; private set; }
+        public string RequestHash { get; private set; }
 
         private SyncOperationRequest() { }
 
@@ -43,15 +45,16 @@ namespace PatientAppointmentManager.LanSync
 
             var request = new SyncOperationRequest();
             request.RawJson = rawJson;
+            request.RequestHash = ComputeRequestHash(rawJson);
             request.OperationId = RequiredString(body, "operationId");
             request.ClientId = RequiredString(body, "clientId");
             request.AppointmentId = RequiredString(body, "appointmentId");
 
             Guid operationGuid;
             Guid appointmentGuid;
-            if (!Guid.TryParse(request.OperationId, out operationGuid) ||
-                !Guid.TryParse(request.AppointmentId, out appointmentGuid))
-                throw new InvalidDataException("OperationId and AppointmentId must be GUID values.");
+            if (!Guid.TryParseExact(request.OperationId, "D", out operationGuid) ||
+                !Guid.TryParseExact(request.AppointmentId, "D", out appointmentGuid))
+                throw new InvalidDataException("OperationId and AppointmentId must be GUID values in D format.");
 
             if (!FixedEquals(request.OperationId, idempotencyKey))
                 throw new InvalidDataException("Idempotency-Key must match operationId.");
@@ -112,6 +115,7 @@ namespace PatientAppointmentManager.LanSync
                     RequiredString(request.Payload, "examCode");
                     RequiredString(request.Payload, "serviceName");
                     RequiredString(request.Payload, "injectionStatus");
+                    RequiredString(request.Payload, "createdAt");
                     RequiredDate(request.Payload, "appointmentDate");
                     RequiredString(request.Payload, "shift");
                     if (RequiredString(request.Payload, "status") != "Đã hẹn")
@@ -187,6 +191,17 @@ namespace PatientAppointmentManager.LanSync
             if (!DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out parsed))
                 throw new InvalidDataException(key + " must use yyyy-MM-dd.");
+        }
+
+        private static string ComputeRequestHash(string rawJson)
+        {
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(rawJson));
+                var result = new StringBuilder(hash.Length * 2);
+                foreach (byte value in hash) result.Append(value.ToString("x2", CultureInfo.InvariantCulture));
+                return result.ToString();
+            }
         }
 
         private static bool FixedEquals(string left, string right)
