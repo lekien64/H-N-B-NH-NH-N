@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - feature/v0.2-cefsharp-browser
+      - feature/lan-sync-implementation
 
 jobs:
   build:
