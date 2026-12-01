@@ -195,3 +195,18 @@ Lớp này chỉ xác thực dữ liệu đầu vào, **không mở endpoint và
 Workflow Windows đã được bổ sung bước chạy test. Mã kiểm thử được loại khỏi compile của ứng dụng WPF chính. Cần chờ CI xác nhận trên commit mới nhất; chưa được coi là test đã đạt cho tới khi job xanh.
 
 **Các việc vẫn phải làm trước khi bật đồng bộ:** test Change/Return/Delete và RowVersion; test cạnh tranh hai request; API change feed có cursor và tombstone; client pull/apply an toàn không phát sinh Outbox vòng lặp; giao diện xem trạng thái/xung đột; cấu hình TLS và ghép đôi đã xác minh chứng thư. Worker tiếp tục ở trạng thái chưa được khởi chạy tự động.
+
+
+## API nhận thao tác đồng bộ HTTPS (đã nối, khóa mặc định)
+
+Đã nối route `POST /api/v1/sync/operations` vào `LanApiServer` theo chế độ xác thực token riêng từng máy:
+
+- Route chỉ hoạt động khi khởi tạo máy chủ bằng overload registry và truyền rõ `enableWriteApi: true`.
+- Mặc định `enableWriteApi=false`; nếu chưa bật, endpoint trả HTTP 503 `write_api_disabled`.
+- Chỉ nhận POST; không mở PUT/DELETE và không có endpoint xóa hàng loạt.
+- Body bị giới hạn 256 KB cả khi Content-Length không được cung cấp; UTF-8 sai định dạng bị từ chối.
+- Kiểm tra Idempotency-Key, ClientId đã xác thực và toàn bộ payload trước khi gọi processor.
+- HTTP 200 trả JSON kết quả gốc; 400 dữ liệu sai; 401 token thiếu/sai; 403 ClientId không khớp; 409 xung đột RowVersion/idempotency; 413 body quá lớn; 503 khi endpoint chưa bật.
+- Processor vẫn ghi thao tác và idempotency record trong cùng transaction SQLite.
+
+**Chưa bật trong ứng dụng:** Chưa có cấu hình UI để truyền `enableWriteApi: true`, chưa có kiểm thử HTTP end-to-end qua chứng thư HTTPS, chưa có change feed/pull, chưa có conflict UI. Vì vậy không bật cờ này trên máy đang lưu lịch thật và không bật Worker. Trước khi sử dụng phải xác minh TLS/chứng thư và kiểm thử nhiều máy trên dữ liệu giả.
