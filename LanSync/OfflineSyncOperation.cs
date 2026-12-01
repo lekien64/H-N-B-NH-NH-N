@@ -10,6 +10,8 @@ namespace PatientAppointmentManager.LanSync
         public string AppointmentId { get; set; }
         public OfflineOperationType OperationType { get; set; }
         public string PayloadJson { get; set; }
+        // Exact UTF-8 JSON sent on every retry; decrypted only in memory.
+        public string RequestBody { get; set; }
         public long? ExpectedRowVersion { get; set; }
         public DateTime CreatedAtUtc { get; set; }
         public int AttemptCount { get; set; }
