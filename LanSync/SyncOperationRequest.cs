@@ -59,9 +59,11 @@ namespace PatientAppointmentManager.LanSync
                 throw new UnauthorizedAccessException("ClientId does not match the authenticated token.");
 
             string type = RequiredString(body, "operationType");
-            if (!Enum.TryParse(type, false, out request.OperationType) ||
-                !Enum.IsDefined(typeof(OfflineOperationType), request.OperationType))
+            OfflineOperationType operationType;
+            if (!Enum.TryParse(type, false, out operationType) ||
+                !Enum.IsDefined(typeof(OfflineOperationType), operationType))
                 throw new InvalidDataException("Unsupported operationType.");
+            request.OperationType = operationType;
 
             string created = RequiredString(body, "createdAtUtc");
             DateTime createdAt;
