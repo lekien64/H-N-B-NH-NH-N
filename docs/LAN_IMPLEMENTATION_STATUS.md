@@ -31,7 +31,9 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 ## Offline-first: nền tảng Outbox đã thêm
 
 - Thêm mô hình thao tác tạo lịch/đổi lịch/trả hẹn và trạng thái hàng đợi.
-- Thêm Outbox SQLite riêng trên máy khách, mã hóa payload bằng DPAPI CurrentUser, WAL + synchronous FULL.
+- Chuyển bảng Outbox và SyncConflicts vào chính `appointments.db`; payload được mã hóa bằng DPAPI CurrentUser.
+- Lưu `ClientId` ổn định theo từng bản cài đặt trong `SyncClientIdentity`.
+- Thao tác tạo lịch, đổi lịch và trả hẹn hiện ghi Outbox trong cùng transaction SQLite với thay đổi lịch.
 - Thêm worker gửi tuần tự, giữ OperationId khi retry, lưu HTTP 409 thành xung đột.
 - Thêm khôi phục thao tác đang gửi sau khi ứng dụng đóng đột ngột.
 - Chi tiết: `docs/OFFLINE_FIRST_IMPLEMENTATION.md`.
@@ -48,4 +50,4 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Tạo unique index cho `SyncId`.
 - Lịch mới được cấp GUID ngay khi ghi; thao tác đổi lịch và trả hẹn tăng `RowVersion`.
 
-**Giới hạn hiện tại:** mới hoàn thành lớp định danh và phiên bản dữ liệu. Chưa nối Outbox vào các thao tác UI. Worker vẫn chưa được bật. API nhận thao tác ghi chưa được triển khai. Cần xử lý quyền theo từng ClientId và đưa ghi lịch + ghi Outbox vào cùng một transaction cục bộ trước khi bật gửi tự động. Chưa có kết quả build mới cho hai commit này tại thời điểm cập nhật.
+**Giới hạn hiện tại:** Outbox đã được ghi nguyên tử cùng thao tác tạo/đổi/trả lịch, nhưng chưa có API ghi phía máy chủ, xác thực riêng từng ClientId, giao diện trạng thái/xung đột hoặc cấu hình bật worker. Worker vẫn chưa được bật. Chưa có kiểm thử tích hợp hai máy Windows 7/11. Không sử dụng để vận hành.
