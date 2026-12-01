@@ -100,6 +100,50 @@ namespace PatientAppointmentManager.Tests
         }
 
         [TestMethod]
+        public void Activate_RejectsAppointmentTamperingAndLeavesLiveDatabaseUntouched()
+        {
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(12, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
+            CreateEmptyLiveDatabase();
+            ExecuteStage("UPDATE BootstrapStageAppointments SET PatientName='TAMPERED'");
+
+            Assert.ThrowsException<InvalidDataException>(() =>
+                importer.Activate(_liveConnectionString, "https://server.example/api/v1/"));
+
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual("Validated", Text("SELECT State FROM BootstrapStageInfo"));
+        }
+
+        [TestMethod]
+        public void Activate_RejectsTombstoneTamperingAndLeavesLiveDatabaseUntouched()
+        {
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(12, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
+            CreateEmptyLiveDatabase();
+            ExecuteStage("UPDATE BootstrapStageTombstones SET DeletedByClientId='TAMPERED'");
+
+            Assert.ThrowsException<InvalidDataException>(() =>
+                importer.Activate(_liveConnectionString, "https://server.example/api/v1/"));
+
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual("Validated", Text("SELECT State FROM BootstrapStageInfo"));
+        }
+
+        [TestMethod]
+        public void Activate_RejectsChecksumMetadataTampering()
+        {
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(12, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
+            CreateEmptyLiveDatabase();
+            ExecuteStage("UPDATE BootstrapStageInfo SET StageDataSha256=lower(hex(randomblob(32)))");
+
+            Assert.ThrowsException<InvalidDataException>(() =>
+                importer.Activate(_liveConnectionString, "https://server.example/api/v1/"));
+
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+        }
+
+        [TestMethod]
         public void Activate_RefusesWorkstationWithExistingAppointmentsAndPreservesThem()
         {
             string appointmentId = Guid.NewGuid().ToString("D");
@@ -128,6 +172,17 @@ VALUES('LOCAL','LOCAL TEST','','CT','CT','No','2026-12-01','AM','Booked',
             Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='SyncPullState'"));
             Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='SyncBootstrapState'"));
             Assert.AreEqual("Validated", Text("SELECT State FROM BootstrapStageInfo"));
+        }
+
+        private void ExecuteStage(string sql)
+        {
+            using (var connection = new SQLiteConnection(_connectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = sql;
+                command.ExecuteNonQuery();
+            }
         }
 
         private void CreateEmptyLiveDatabase()

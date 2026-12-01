@@ -150,8 +150,8 @@ namespace PatientAppointmentManager.LanSync
                     {
                         info.Transaction = transaction;
                         info.CommandText = @"INSERT INTO BootstrapStageInfo
-(SnapshotId,SchemaVersion,Watermark,GeneratedAtUtc,AppointmentCount,TombstoneCount,Sha256,ImportedAtUtc,State)
-VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Validated')";
+(SnapshotId,SchemaVersion,Watermark,GeneratedAtUtc,AppointmentCount,TombstoneCount,Sha256,ImportedAtUtc,State,StageDataSha256)
+VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Validated','')";
                         info.Parameters.AddWithValue("@id", snapshotId);
                         info.Parameters.AddWithValue("@watermark", watermark);
                         info.Parameters.AddWithValue("@generated", generatedAt.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
@@ -160,6 +160,17 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
                         info.Parameters.AddWithValue("@sha", sha256);
                         info.Parameters.AddWithValue("@imported", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
                         info.ExecuteNonQuery();
+                    }
+
+                    string stageDataSha256 = ComputeStageDataSha256(connection, transaction, "");
+                    using (var checksum = connection.CreateCommand())
+                    {
+                        checksum.Transaction = transaction;
+                        checksum.CommandText = "UPDATE BootstrapStageInfo SET StageDataSha256=@hash WHERE SnapshotId=@id";
+                        checksum.Parameters.AddWithValue("@hash", stageDataSha256);
+                        checksum.Parameters.AddWithValue("@id", snapshotId);
+                        if (checksum.ExecuteNonQuery() != 1)
+                            throw new InvalidOperationException("Không thể lưu checksum dữ liệu staging.");
                     }
 
                     transaction.Commit();
@@ -210,13 +221,15 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
                     {
                         string snapshotId;
                         string sha256;
+                        string stageDataSha256;
                         long watermark;
                         long appointmentCount;
                         long tombstoneCount;
                         using (var info = connection.CreateCommand())
                         {
                             info.Transaction = transaction;
-                            info.CommandText = @"SELECT SnapshotId,Sha256,Watermark,AppointmentCount,TombstoneCount
+                            EnsureStageDataHashColumn(connection);
+                            info.CommandText = @"SELECT SnapshotId,Sha256,StageDataSha256,Watermark,AppointmentCount,TombstoneCount
 FROM bootstrap_stage.BootstrapStageInfo WHERE State='Validated' LIMIT 1";
                             using (var reader = info.ExecuteReader())
                             {
@@ -224,6 +237,7 @@ FROM bootstrap_stage.BootstrapStageInfo WHERE State='Validated' LIMIT 1";
                                     throw new InvalidDataException("Không có snapshot staging ở trạng thái Validated.");
                                 snapshotId = Convert.ToString(reader["SnapshotId"]);
                                 sha256 = Convert.ToString(reader["Sha256"]);
+                                stageDataSha256 = Convert.ToString(reader["StageDataSha256"]);
                                 watermark = Convert.ToInt64(reader["Watermark"]);
                                 appointmentCount = Convert.ToInt64(reader["AppointmentCount"]);
                                 tombstoneCount = Convert.ToInt64(reader["TombstoneCount"]);
@@ -238,6 +252,10 @@ FROM bootstrap_stage.BootstrapStageInfo WHERE State='Validated' LIMIT 1";
                         EnsureEmpty(connection, transaction, "SyncBootstrapState", "Máy khách đã có trạng thái bootstrap.");
 
                         EnsureStageCounts(connection, transaction, appointmentCount, tombstoneCount);
+                        string actualStageDataSha256 = ComputeStageDataSha256(connection, transaction, "bootstrap_stage.");
+                        if (string.IsNullOrWhiteSpace(stageDataSha256) ||
+                            !string.Equals(stageDataSha256, actualStageDataSha256, StringComparison.Ordinal))
+                            throw new InvalidDataException("Checksum dữ liệu staging không khớp. Snapshot có thể đã bị thay đổi; cần nhập lại.");
 
                         using (var copyAppointments = connection.CreateCommand())
                         {
@@ -373,7 +391,8 @@ CREATE TABLE IF NOT EXISTS SyncBootstrapState(
 CREATE TABLE IF NOT EXISTS BootstrapStageInfo(
  SnapshotId TEXT PRIMARY KEY, SchemaVersion INTEGER NOT NULL, Watermark INTEGER NOT NULL,
  GeneratedAtUtc TEXT NOT NULL, AppointmentCount INTEGER NOT NULL, TombstoneCount INTEGER NOT NULL,
- Sha256 TEXT NOT NULL, ImportedAtUtc TEXT NOT NULL, State TEXT NOT NULL);
+ Sha256 TEXT NOT NULL, ImportedAtUtc TEXT NOT NULL, State TEXT NOT NULL,
+ StageDataSha256 TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS BootstrapStageAppointments(
  SyncId TEXT PRIMARY KEY, RowVersion INTEGER NOT NULL, PatientCode TEXT NOT NULL,
  PatientName TEXT NOT NULL, Department TEXT NOT NULL, ExamCode TEXT NOT NULL,
@@ -384,6 +403,153 @@ CREATE TABLE IF NOT EXISTS BootstrapStageTombstones(
  DeletedByClientId TEXT NOT NULL);";
                 cmd.ExecuteNonQuery();
             }
+            EnsureStageDataHashColumn(c);
+        }
+
+        private static void EnsureStageDataHashColumn(SQLiteConnection c)
+        {
+            bool found = false;
+            using (var command = c.CreateCommand())
+            {
+                command.CommandText = "PRAGMA table_info(BootstrapStageInfo)";
+                using (var reader = command.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        if (string.Equals(Convert.ToString(reader["name"]), "StageDataSha256", StringComparison.OrdinalIgnoreCase))
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!found)
+            {
+                using (var command = c.CreateCommand())
+                {
+                    command.CommandText = "ALTER TABLE BootstrapStageInfo ADD COLUMN StageDataSha256 TEXT NOT NULL DEFAULT ''";
+                    command.ExecuteNonQuery();
+                }
+            }
+        }
+
+        private static void EnsureStageDataHashColumn(SQLiteConnection c, SQLiteTransaction tx)
+        {
+            bool found = false;
+            using (var command = c.CreateCommand())
+            {
+                command.Transaction = tx;
+                command.CommandText = "PRAGMA bootstrap_stage.table_info(BootstrapStageInfo)";
+                using (var reader = command.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        if (string.Equals(Convert.ToString(reader["name"]), "StageDataSha256", StringComparison.OrdinalIgnoreCase))
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!found)
+                throw new InvalidDataException("Staging được tạo bởi phiên bản cũ, chưa có checksum dữ liệu. Hãy nhập lại snapshot.");
+        }
+
+        private static string ComputeStageDataSha256(SQLiteConnection c, SQLiteTransaction tx, string prefix)
+        {
+            using (var stream = new MemoryStream())
+            using (var writer = new BinaryWriter(stream, new UTF8Encoding(false), true))
+            {
+                using (var command = c.CreateCommand())
+                {
+                    command.Transaction = tx;
+                    command.CommandText = @"SELECT SnapshotId,SchemaVersion,Watermark,GeneratedAtUtc,
+AppointmentCount,TombstoneCount,Sha256 FROM " + prefix + @"BootstrapStageInfo LIMIT 1";
+                    using (var reader = command.ExecuteReader())
+                    {
+                        if (!reader.Read()) throw new InvalidDataException("Thiếu metadata staging để tính checksum.");
+                        WriteHashString(writer, Convert.ToString(reader["SnapshotId"]));
+                        writer.Write(Convert.ToInt64(reader["SchemaVersion"]));
+                        writer.Write(Convert.ToInt64(reader["Watermark"]));
+                        WriteHashString(writer, Convert.ToString(reader["GeneratedAtUtc"]));
+                        writer.Write(Convert.ToInt64(reader["AppointmentCount"]));
+                        writer.Write(Convert.ToInt64(reader["TombstoneCount"]));
+                        WriteHashString(writer, Convert.ToString(reader["Sha256"]));
+                    }
+                }
+
+                using (var command = c.CreateCommand())
+                {
+                    command.Transaction = tx;
+                    command.CommandText = @"SELECT SyncId,RowVersion,PatientCode,PatientName,Department,ExamCode,
+ServiceName,InjectionStatus,AppointmentDate,Shift,Status,CreatedAt,ReturnedAt
+FROM " + prefix + "BootstrapStageAppointments ORDER BY SyncId COLLATE BINARY";
+                    using (var reader = command.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            WriteHashString(writer, Convert.ToString(reader["SyncId"]));
+                            writer.Write(Convert.ToInt64(reader["RowVersion"]));
+                            WriteHashString(writer, Convert.ToString(reader["PatientCode"]));
+                            WriteHashString(writer, Convert.ToString(reader["PatientName"]));
+                            WriteHashString(writer, Convert.ToString(reader["Department"]));
+                            WriteHashString(writer, Convert.ToString(reader["ExamCode"]));
+                            WriteHashString(writer, Convert.ToString(reader["ServiceName"]));
+                            WriteHashString(writer, Convert.ToString(reader["InjectionStatus"]));
+                            WriteHashString(writer, Convert.ToString(reader["AppointmentDate"]));
+                            WriteHashString(writer, Convert.ToString(reader["Shift"]));
+                            WriteHashString(writer, Convert.ToString(reader["Status"]));
+                            WriteHashString(writer, Convert.ToString(reader["CreatedAt"]));
+                            WriteHashNullableString(writer, reader["ReturnedAt"]);
+                        }
+                    }
+                }
+
+                using (var command = c.CreateCommand())
+                {
+                    command.Transaction = tx;
+                    command.CommandText = @"SELECT SyncId,DeletedAtUtc,RowVersion,DeletedByClientId
+FROM " + prefix + "BootstrapStageTombstones ORDER BY SyncId COLLATE BINARY";
+                    using (var reader = command.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            WriteHashString(writer, Convert.ToString(reader["SyncId"]));
+                            WriteHashString(writer, Convert.ToString(reader["DeletedAtUtc"]));
+                            writer.Write(Convert.ToInt64(reader["RowVersion"]));
+                            WriteHashString(writer, Convert.ToString(reader["DeletedByClientId"]));
+                        }
+                    }
+                }
+
+                writer.Flush();
+                using (var sha = SHA256.Create())
+                {
+                    byte[] hash = sha.ComputeHash(stream.ToArray());
+                    var hex = new StringBuilder(hash.Length * 2);
+                    foreach (byte b in hash) hex.Append(b.ToString("x2", CultureInfo.InvariantCulture));
+                    return hex.ToString();
+                }
+            }
+        }
+
+        private static void WriteHashString(BinaryWriter writer, string value)
+        {
+            writer.Write(value != null);
+            if (value != null) writer.Write(value);
+        }
+
+        private static void WriteHashNullableString(BinaryWriter writer, object value)
+        {
+            if (value == null || value == DBNull.Value)
+            {
+                writer.Write(false);
+                return;
+            }
+            writer.Write(true);
+            writer.Write(Convert.ToString(value));
         }
 
         private static void InsertAppointment(SQLiteConnection c, SQLiteTransaction tx, IDictionary<string, object> row)
