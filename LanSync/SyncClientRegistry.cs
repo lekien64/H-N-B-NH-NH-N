@@ -30,6 +30,38 @@ namespace PatientAppointmentManager.LanSync
             _connectionString = "Data Source=" + path + ";Version=3;";
         }
 
+        /// <summary>
+        /// Creates a cryptographically random bearer token. The caller must show it
+        /// to the administrator once and deliver it to the client through a trusted channel.
+        /// Never write the returned value to logs or configuration files in plaintext.
+        /// </summary>
+        public static string GenerateBearerToken()
+        {
+            byte[] bytes = new byte[32];
+            using (var random = RandomNumberGenerator.Create())
+                random.GetBytes(bytes);
+
+            return Convert.ToBase64String(bytes)
+                .TrimEnd('=')
+                .Replace('+', '-')
+                .Replace('/', '_');
+        }
+
+        /// <summary>
+        /// Registers a new equal-permission client and returns its one-time bearer token.
+        /// The raw token is stored nowhere by this registry; only its SHA-256 hash is persisted.
+        /// </summary>
+        public string RegisterNewClient(string displayName, out string clientId)
+        {
+            if (string.IsNullOrWhiteSpace(displayName))
+                throw new ArgumentException("Tên máy không được để trống.", nameof(displayName));
+
+            clientId = Guid.NewGuid().ToString("D");
+            string token = GenerateBearerToken();
+            Register(clientId, displayName, token);
+            return token;
+        }
+
         public void Register(string clientId, string displayName, string bearerToken)
         {
             if (string.IsNullOrWhiteSpace(clientId))
