@@ -34,7 +34,7 @@ Quy tắc chung:
 - Idempotency-Key phải trùng operationId trong body.
 - appointmentId phải là GUID SyncId, không phải SQLite Id cục bộ.
 - OperationId là khóa idempotency toàn hệ thống.
-- RequestHash được tính từ nội dung request đã chuẩn hóa ở phía máy chủ. Cùng OperationId và cùng hash phải trả lại đúng kết quả đã lưu; cùng OperationId nhưng khác hash phải bị từ chối.
+- RequestHash là SHA-256 của nguyên văn nội dung request UTF-8 nhận được. Máy khách lưu chính xác JSON đã serialize trong Outbox, mã hóa bằng Windows DPAPI; mọi lần retry gửi lại cùng nội dung byte, không serialize lại. Cùng OperationId và cùng hash phải trả lại đúng kết quả đã lưu; cùng OperationId nhưng khác hash phải bị từ chối.
 - Kiểm tra token, áp dụng thay đổi nghiệp vụ, ghi SyncOperations và ghi audit liên quan phải nằm trong cùng transaction SQLite. Không trả thành công trước khi transaction commit.
 
 ## 2. Các loại thao tác
@@ -80,7 +80,7 @@ Chỉ trả lịch đang `Đã hẹn`; cập nhật trạng thái, ReturnedAt v�
 
 Payload bắt buộc:
 
-- `syncId).
+- `syncId`.
 - `deletedAt` theo ISO 8601 UTC.
 - `expectedRowVersion`.
 
