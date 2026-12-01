@@ -126,6 +126,15 @@ CREATE TABLE IF NOT EXISTS SyncTombstones(
     RowVersion INTEGER NOT NULL,
     DeletedByClientId TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS SyncChanges(
+    Sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    SyncId TEXT NOT NULL,
+    ChangeType TEXT NOT NULL,
+    RowVersion INTEGER NOT NULL,
+    SnapshotJson TEXT NOT NULL,
+    ChangedAtUtc TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_SyncChanges_Sequence ON SyncChanges(Sequence);
 CREATE TABLE IF NOT EXISTS SyncAdminAudit(
     Id INTEGER PRIMARY KEY AUTOINCREMENT,
     Action TEXT NOT NULL,
