@@ -241,3 +241,10 @@ Commit `b87e2ae` đã được GitHub Actions xác nhận **success** (run #202)
 - Việc ép `journal_mode=DELETE` và `synchronous=FULL` là điều kiện kỹ thuật cần thiết cho transaction ATTACH kiểu rollback-journal, không phải bảo đảm tuyệt đối trước lỗi thiết bị lưu trữ hay filesystem.
 
 **Cổng còn mở:** hoàn thiện kiểm thử hard-crash/recovery trên môi trường Windows có dữ liệu giả; quy trình restore được kiểm soát; chính sách bảo vệ và retention backup; sau đó mới chuyển sang HTTP pull client. Không bật API ghi, không tự khởi động worker và không nối applier/UI.
+
+
+## Diễn tập khôi phục backup vào database tách biệt
+
+Đã bổ sung bài kiểm thử dùng SQLite online backup API để chép file backup trước bootstrap sang một database phục hồi mới, không ghi đè database live. Bài kiểm tra xác nhận database phục hồi vượt `integrity_check`, giữ lại dữ liệu đánh dấu có trước bootstrap và không chứa lịch được nhập từ snapshot; database live sau activation vẫn có snapshot và trạng thái Ready.
+
+Đây là kiểm thử khả năng đọc/khôi phục backup ở cấp SQLite trên Windows CI, **không phải** quy trình restore chính thức của ứng dụng, không ghi đè file database đang sử dụng và không thay thế diễn tập hard-crash/mất điện trên Windows 7/11.

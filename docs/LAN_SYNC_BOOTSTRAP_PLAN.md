@@ -135,3 +135,10 @@ GitHub Actions run #202 xác nhận thành công bài kiểm thử rollback khi 
 Backup là bản sao toàn bộ SQLite database và có thể chứa dữ liệu bệnh nhân. File được tạo cạnh database chính, tên duy nhất dạng `.prebootstrap-<UTC>-<GUID>.bak`. Mỗi lần thử activation tạo một file mới, kể cả lần thử thất bại. Hiện chưa có retention hoặc tự động xóa; không xóa thủ công khi chưa có bản sao lưu được xác minh và quy trình phục hồi. Phải bảo vệ quyền truy cập thư mục và không đồng bộ các file này tới dịch vụ cloud chưa được phê duyệt.
 
 Không bật API ghi, không khởi chạy OfflineSyncWorker, không nối applier với UI và không merge vào nhánh phát hành. Chỉ chuyển sang HTTP pull client sau khi các cổng phục hồi, backup và kiểm thử hệ điều hành được xử lý.
+
+
+## Diễn tập khôi phục backup
+
+Bộ test hiện xác minh backup trước bootstrap có thể được sao chép bằng SQLite online backup API sang một database phục hồi riêng; database phục hồi phải vượt `integrity_check`, giữ dữ liệu trước bootstrap và không chứa snapshot mới. Test không ghi đè database live.
+
+Đây chưa phải giao diện/quy trình restore chính thức. Không phục hồi đè lên database đang mở; cần đóng ứng dụng, tạo thêm bản sao an toàn và xác minh trước khi thay thế thủ công. Hard-crash/power-loss recovery trên Windows 7/11 vẫn là cổng kiểm thử chưa đạt.

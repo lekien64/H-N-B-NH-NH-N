@@ -15,6 +15,7 @@ namespace PatientAppointmentManager.Tests
         private string _livePath;
         private string _liveConnectionString;
         private string _backupPath;
+        private string _recoveryPath;
 
         [TestInitialize]
         public void SetUp()
@@ -31,6 +32,7 @@ namespace PatientAppointmentManager.Tests
             SQLiteConnection.ClearAllPools();
             try { if (File.Exists(_path)) File.Delete(_path); } catch { }
             try { if (File.Exists(_livePath)) File.Delete(_livePath); } catch { }
+            try { if (!string.IsNullOrEmpty(_recoveryPath) && File.Exists(_recoveryPath)) File.Delete(_recoveryPath); } catch { }
             try
             {
                 foreach (string file in Directory.GetFiles(Path.GetDirectoryName(_livePath), Path.GetFileName(_livePath) + ".prebootstrap-*.bak"))
@@ -123,6 +125,64 @@ namespace PatientAppointmentManager.Tests
             Assert.AreEqual("Ready", LiveText("SELECT State FROM SyncBootstrapState"));
             Assert.AreEqual("Activated", Text("SELECT State FROM BootstrapStageInfo"));
             Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM Outbox"));
+        }
+
+        [TestMethod]
+        public void Activate_BackupCanBeRestoredToSeparateDatabaseBeforeBootstrapState()
+        {
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(12, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
+            CreateEmptyLiveDatabase();
+
+            using (var connection = new SQLiteConnection(_liveConnectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = @"
+CREATE TABLE RecoveryMarker(Value TEXT NOT NULL);
+INSERT INTO RecoveryMarker(Value) VALUES('PRE_BOOTSTRAP_STATE');";
+                command.ExecuteNonQuery();
+            }
+
+            SyncBootstrapImportResult result = importer.Activate(
+                _liveConnectionString, "https://server.example/api/v1/");
+            Assert.IsTrue(File.Exists(result.BackupPath));
+
+            _recoveryPath = Path.Combine(Path.GetTempPath(),
+                "sohen-bootstrap-recovery-" + Guid.NewGuid().ToString("N") + ".db");
+            using (var backup = new SQLiteConnection(
+                "Data Source=" + result.BackupPath + ";Version=3;Read Only=True;"))
+            using (var restored = new SQLiteConnection(
+                "Data Source=" + _recoveryPath + ";Version=3;"))
+            {
+                backup.Open();
+                restored.Open();
+                backup.BackupDatabase(restored, "main", "main", -1, null, 0);
+            }
+
+            using (var restored = new SQLiteConnection(
+                "Data Source=" + _recoveryPath + ";Version=3;Read Only=True;"))
+            {
+                restored.Open();
+                using (var integrity = restored.CreateCommand())
+                {
+                    integrity.CommandText = "PRAGMA integrity_check";
+                    Assert.AreEqual("ok", Convert.ToString(integrity.ExecuteScalar()));
+                }
+                using (var marker = restored.CreateCommand())
+                {
+                    marker.CommandText = "SELECT Value FROM RecoveryMarker";
+                    Assert.AreEqual("PRE_BOOTSTRAP_STATE", Convert.ToString(marker.ExecuteScalar()));
+                }
+                using (var appointments = restored.CreateCommand())
+                {
+                    appointments.CommandText = "SELECT COUNT(*) FROM Appointments";
+                    Assert.AreEqual(0L, Convert.ToInt64(appointments.ExecuteScalar()));
+                }
+            }
+
+            Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual("Ready", LiveText("SELECT State FROM SyncBootstrapState"));
         }
 
         [TestMethod]
