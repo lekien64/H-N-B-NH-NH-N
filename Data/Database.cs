@@ -570,6 +570,169 @@ VALUES(@id, 'Đổi lịch', @now, @note)";
             Initialize();
         }
 
+
+        /// <summary>
+        /// Additive restore: keep local-only appointments, import missing appointments,
+        /// and never change a returned appointment back to active. Conflicting dates
+        /// for the same patient/order are reported and left untouched.
+        /// </summary>
+        public static MergeRestoreResult MergeDatabase(string sourcePath)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+                throw new FileNotFoundException("Không tìm thấy file sao lưu.", sourcePath);
+
+            var incoming = new System.Collections.Generic.List<Appointment>();
+            using (var check = new SQLiteConnection("Data Source=" + sourcePath + ";Version=3;Read Only=True;"))
+            {
+                check.Open();
+                using (var integrity = check.CreateCommand())
+                {
+                    integrity.CommandText = "PRAGMA integrity_check";
+                    if (!string.Equals(Convert.ToString(integrity.ExecuteScalar()), "ok", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("File sao lưu không hợp lệ hoặc bị lỗi.");
+                }
+
+                using (var cmd = check.CreateCommand())
+                {
+                    cmd.CommandText = @"SELECT PatientCode, PatientName, Department, ExamCode,
+ServiceName, InjectionStatus, AppointmentDate, Shift, Status, CreatedAt, ReturnedAt
+FROM Appointments";
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            incoming.Add(new Appointment
+                            {
+                                PatientCode = Convert.ToString(reader["PatientCode"]),
+                                PatientName = Convert.ToString(reader["PatientName"]),
+                                Department = Convert.ToString(reader["Department"]),
+                                ExamCode = Convert.ToString(reader["ExamCode"]),
+                                ServiceName = Convert.ToString(reader["ServiceName"]),
+                                InjectionStatus = Convert.ToString(reader["InjectionStatus"]),
+                                AppointmentDate = DateTime.Parse(Convert.ToString(reader["AppointmentDate"])),
+                                Shift = Convert.ToString(reader["Shift"]),
+                                Status = Convert.ToString(reader["Status"]),
+                                CreatedAt = DateTime.Parse(Convert.ToString(reader["CreatedAt"])),
+                                ReturnedAt = reader["ReturnedAt"] == DBNull.Value ? (DateTime?)null :
+                                    DateTime.Parse(Convert.ToString(reader["ReturnedAt"]))
+                            });
+                        }
+                    }
+                }
+            }
+
+            var result = new MergeRestoreResult { SourceCount = incoming.Count };
+            using (var c = new SQLiteConnection(ConnectionString))
+            {
+                c.Open();
+                using (var tx = c.BeginTransaction())
+                {
+                    foreach (Appointment item in incoming)
+                    {
+                        string patient = item.PatientCode ?? "";
+                        string exam = item.ExamCode ?? "";
+                        string date = item.AppointmentDate.ToString("yyyy-MM-dd");
+                        string shift = (item.Shift ?? "").Trim();
+                        long exactId = 0;
+                        string exactStatus = "";
+                        string exactReturnedAt = null;
+                        bool sameOrderDifferentSchedule = false;
+
+                        using (var find = c.CreateCommand())
+                        {
+                            find.Transaction = tx;
+                            find.CommandText = @"SELECT Id, Status, ReturnedAt, AppointmentDate, Shift
+FROM Appointments WHERE PatientCode=@p AND ExamCode=@e";
+                            find.Parameters.AddWithValue("@p", patient);
+                            find.Parameters.AddWithValue("@e", exam);
+                            using (var reader = find.ExecuteReader())
+                            {
+                                while (reader.Read())
+                                {
+                                    string existingDate = Convert.ToString(reader["AppointmentDate"]);
+                                    string existingShift = Convert.ToString(reader["Shift"]).Trim();
+                                    if (string.Equals(existingDate, date, StringComparison.OrdinalIgnoreCase)
+                                        && string.Equals(existingShift, shift, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        exactId = Convert.ToInt64(reader["Id"]);
+                                        exactStatus = Convert.ToString(reader["Status"]);
+                                        exactReturnedAt = reader["ReturnedAt"] == DBNull.Value ? null : Convert.ToString(reader["ReturnedAt"]);
+                                        break;
+                                    }
+                                    sameOrderDifferentSchedule = true;
+                                }
+                            }
+                        }
+
+                        if (exactId > 0)
+                        {
+                            bool incomingReturned = IsReturnedStatus(item.Status);
+                            bool localReturned = IsReturnedStatus(exactStatus);
+                            if (incomingReturned && !localReturned)
+                            {
+                                using (var update = c.CreateCommand())
+                                {
+                                    update.Transaction = tx;
+                                    update.CommandText = @"UPDATE Appointments
+SET Status='Đã trả lịch', ReturnedAt=@returned
+WHERE Id=@id AND Status='Đã hẹn'";
+                                    update.Parameters.AddWithValue("@returned",
+                                        (object)(item.ReturnedAt.HasValue ? item.ReturnedAt.Value.ToString("s") :
+                                        (string.IsNullOrEmpty(exactReturnedAt) ? DateTime.Now.ToString("s") : exactReturnedAt)));
+                                    update.Parameters.AddWithValue("@id", exactId);
+                                    update.ExecuteNonQuery();
+                                }
+                                result.UpdatedToReturned++;
+                            }
+                            else
+                            {
+                                result.AlreadyPresent++;
+                            }
+                            continue;
+                        }
+
+                        if (sameOrderDifferentSchedule)
+                        {
+                            result.Conflicts++;
+                            if (result.ConflictExamples.Count < 20)
+                                result.ConflictExamples.Add(patient + " / " + exam + " | ngày trong máy hiện tại khác ngày trong bản sao lưu");
+                            continue;
+                        }
+
+                        using (var add = c.CreateCommand())
+                        {
+                            add.Transaction = tx;
+                            add.CommandText = @"INSERT INTO Appointments
+(PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus,
+ AppointmentDate, Shift, Status, CreatedAt, ReturnedAt)
+VALUES(@p,@n,@department,@e,@service,@injection,@date,@shift,@status,@created,@returned)";
+                            add.Parameters.AddWithValue("@p", patient);
+                            add.Parameters.AddWithValue("@n", item.PatientName ?? "");
+                            add.Parameters.AddWithValue("@department", item.Department ?? "");
+                            add.Parameters.AddWithValue("@e", exam);
+                            add.Parameters.AddWithValue("@service", item.ServiceName ?? "");
+                            add.Parameters.AddWithValue("@injection", item.InjectionStatus ?? "");
+                            add.Parameters.AddWithValue("@date", date);
+                            add.Parameters.AddWithValue("@shift", shift);
+                            add.Parameters.AddWithValue("@status", IsReturnedStatus(item.Status) ? "Đã trả lịch" : "Đã hẹn");
+                            add.Parameters.AddWithValue("@created", item.CreatedAt.ToString("s"));
+                            add.Parameters.AddWithValue("@returned", item.ReturnedAt.HasValue ? (object)item.ReturnedAt.Value.ToString("s") : DBNull.Value);
+                            add.ExecuteNonQuery();
+                        }
+                        result.Added++;
+                    }
+                    tx.Commit();
+                }
+            }
+            return result;
+        }
+
+        private static bool IsReturnedStatus(string status)
+        {
+            return string.Equals(status, "Đã trả lịch", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "Đã trả hẹn", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static int CountAppointments(DateTime? from, DateTime? to, bool returnedOnly)
         {
             using (var c = new SQLiteConnection(ConnectionString))

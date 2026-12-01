@@ -60,6 +60,7 @@ namespace PatientAppointmentManager
         }
 
         private string CurrentPerformanceMode = "low";
+        private DataView _appointmentsView;
 
         // Theo dõi kết quả đơn lẻ xuất hiện tự động trên trang bệnh viện.
         private DispatcherTimer _singlePatientWatchTimer;
@@ -480,9 +481,13 @@ namespace PatientAppointmentManager
                 if (picker.ShowDialog() != true || !(list.SelectedItem is GoogleDriveBackupService.CloudBackupInfo selected))
                     return;
 
-                string warning = "Bạn sắp khôi phục dữ liệu từ Google Drive:\n" + selected.DisplayName +
-                    "\n\nDữ liệu hiện tại sẽ được sao lưu cục bộ trước khi thay thế. Tiếp tục?";
-                if (ShowAppMessage(warning, "Xác nhận khôi phục từ Drive", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                bool mergeMode;
+                if (!ChooseRestoreMode("Google Drive: " + selected.DisplayName, out mergeMode))
+                    return;
+                string warning = mergeMode
+                    ? "HỢP NHẤT: giữ lịch hiện tại, thêm lịch còn thiếu, ưu tiên trạng thái đã trả. Cùng bệnh nhân/mã chỉ định nhưng khác ngày hoặc buổi sẽ được báo xung đột và bỏ qua. Tiếp tục?"
+                    : "THAY THẾ: dữ liệu hiện tại sẽ được thay bằng bản sao lưu. Phần mềm sao lưu dữ liệu hiện tại trước. Tiếp tục?";
+                if (ShowAppMessage(warning, "Xác nhận khôi phục", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                     return;
 
                 string backupFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PatientAppointmentManager", "Backups");
@@ -507,12 +512,24 @@ namespace PatientAppointmentManager
                 }
 
                 string currentBackup = Database.BackupDatabase();
-                Database.RestoreDatabase(downloaded);
-                LoadAppointments();
-                GoogleDriveStatusText.Text = "Khôi phục từ Google Drive thành công: " + selected.Name;
-                ShowAppMessage("Đã khôi phục dữ liệu từ Google Drive.\n\nBản sao lưu vừa tải: " + downloaded +
-                    "\nBản sao lưu dữ liệu trước khi khôi phục: " + currentBackup,
-                    "Khôi phục thành công", MessageBoxButton.OK, MessageBoxImage.Information);
+                if (mergeMode)
+                {
+                    MergeRestoreResult merge = Database.MergeDatabase(downloaded);
+                    LoadAppointments();
+                    GoogleDriveStatusText.Text = "Hợp nhất từ Google Drive hoàn tất: " + selected.Name;
+                    ShowAppMessage(merge.ToVietnameseSummary() + "\n\nBản sao lưu: " + downloaded +
+                        "\nBản sao lưu dữ liệu trước khi hợp nhất: " + currentBackup,
+                        "Hợp nhất hoàn tất", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    Database.RestoreDatabase(downloaded);
+                    LoadAppointments();
+                    GoogleDriveStatusText.Text = "Khôi phục thay thế từ Google Drive thành công: " + selected.Name;
+                    ShowAppMessage("Đã thay thế dữ liệu bằng bản sao lưu Google Drive.\n\nBản sao lưu vừa tải: " + downloaded +
+                        "\nBản sao lưu dữ liệu trước khi khôi phục: " + currentBackup,
+                        "Khôi phục thành công", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
             }
             catch (Exception ex)
             {
@@ -584,21 +601,69 @@ namespace PatientAppointmentManager
             };
 
             if (dialog.ShowDialog(this) != true) return;
-            if (ShowAppMessage("Khôi phục sẽ thay thế dữ liệu lịch hẹn hiện tại. Phần mềm sẽ sao lưu dữ liệu hiện tại trước. Tiếp tục?",
-                "Xác nhận khôi phục", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            bool mergeMode;
+            if (!ChooseRestoreMode(Path.GetFileName(dialog.FileName), out mergeMode))
+                return;
+            string warning = mergeMode
+                ? "HỢP NHẤT: giữ lịch hiện tại, thêm lịch còn thiếu, ưu tiên trạng thái đã trả. Cùng bệnh nhân/mã chỉ định nhưng khác ngày hoặc buổi sẽ được báo xung đột và bỏ qua. Tiếp tục?"
+                : "THAY THẾ: dữ liệu hiện tại sẽ được ghi đè bằng file sao lưu. Phần mềm sao lưu dữ liệu hiện tại trước. Tiếp tục?";
+            if (ShowAppMessage(warning, "Xác nhận khôi phục", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
 
             try
             {
                 string currentBackup = Database.BackupDatabase();
-                Database.RestoreDatabase(dialog.FileName);
-                LoadAppointments();
-                ShowAppMessage("Đã khôi phục dữ liệu.\nBản sao lưu dữ liệu trước khi khôi phục:\n" + currentBackup);
+                if (mergeMode)
+                {
+                    MergeRestoreResult merge = Database.MergeDatabase(dialog.FileName);
+                    LoadAppointments();
+                    ShowAppMessage(merge.ToVietnameseSummary() + "\n\nBản sao lưu dữ liệu trước khi hợp nhất:\n" + currentBackup,
+                        "Hợp nhất hoàn tất", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    Database.RestoreDatabase(dialog.FileName);
+                    LoadAppointments();
+                    ShowAppMessage("Đã thay thế dữ liệu bằng file sao lưu.\nBản sao lưu dữ liệu trước khi khôi phục:\n" + currentBackup);
+                }
             }
             catch (Exception ex)
             {
                 ShowAppMessage("Khôi phục dữ liệu thất bại:\n" + ex.Message, "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        private bool ChooseRestoreMode(string backupName, out bool mergeMode)
+        {
+            mergeMode = false;
+            bool selectedMergeMode = false;
+            var dialog = new Window
+            {
+                Title = "Chọn cách khôi phục dữ liệu",
+                Owner = this,
+                Width = 520,
+                Height = 300,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize,
+                Background = System.Windows.Media.Brushes.White
+            };
+            var panel = new StackPanel { Margin = new Thickness(18) };
+            panel.Children.Add(new TextBlock { Text = "Bản sao lưu: " + backupName, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
+            var replace = new RadioButton { Content = "Khôi phục thay thế (cách hoạt động cũ)", IsChecked = true, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6) };
+            panel.Children.Add(replace);
+            panel.Children.Add(new TextBlock { Text = "Thay toàn bộ dữ liệu lịch hẹn hiện tại bằng dữ liệu trong bản sao lưu.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(22, 0, 0, 10), Foreground = System.Windows.Media.Brushes.DimGray });
+            var merge = new RadioButton { Content = "Khôi phục hợp nhất (không xóa lịch hiện tại)", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6) };
+            panel.Children.Add(merge);
+            panel.Children.Add(new TextBlock { Text = "Thêm lịch còn thiếu, giữ lịch chỉ có ở máy này, ưu tiên trạng thái đã trả. Cùng bệnh nhân và mã chỉ định nhưng khác ngày/buổi sẽ được báo xung đột, không tự gộp.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(22, 0, 0, 10), Foreground = System.Windows.Media.Brushes.DimGray });
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            var cancel = new Button { Content = "Hủy", Width = 85, Height = 32, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
+            var ok = new Button { Content = "Tiếp tục", Width = 100, Height = 32, IsDefault = true };
+            buttons.Children.Add(cancel); buttons.Children.Add(ok); panel.Children.Add(buttons);
+            ok.Click += (sender, args) => { selectedMergeMode = merge.IsChecked == true; dialog.DialogResult = true; };
+            dialog.Content = panel;
+            bool accepted = dialog.ShowDialog() == true;
+            if (accepted) mergeMode = selectedMergeMode;
+            return accepted;
         }
 
         private void OpenDataFolder_Click(object sender, RoutedEventArgs e)
@@ -2080,7 +2145,9 @@ namespace PatientAppointmentManager
                     injectionFilter);
 
                 ConfigureAppointmentsGrid(visibleData);
-                AppointmentsGrid.ItemsSource = visibleData.DefaultView;
+                _appointmentsView = visibleData.DefaultView;
+                AppointmentsGrid.ItemsSource = _appointmentsView;
+                ApplyAppointmentSearchFilter();
 
                 TotalCountText.Text = totalCount + " ca";
                 TotalInjectionCountText.Text = totalInjectionCount.ToString();
@@ -2261,7 +2328,52 @@ namespace PatientAppointmentManager
             ActiveCountText.Text = "0 ca";
             ActiveInjectionCountText.Text = "0";
             ActiveNoInjectionCountText.Text = "0";
+            _appointmentsView = null;
             AppointmentsGrid.ItemsSource = null;
+        }
+
+        private void AppointmentSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (IsLoaded)
+                ApplyAppointmentSearchFilter();
+        }
+
+        private void ApplyAppointmentSearchFilter()
+        {
+            if (_appointmentsView == null)
+                return;
+
+            string search = AppointmentSearchBox == null ? "" : AppointmentSearchBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(search))
+            {
+                _appointmentsView.RowFilter = "";
+                return;
+            }
+
+            string value = EscapeDataViewLikeValue(search);
+            string pattern = "'%" + value + "%'";
+            _appointmentsView.RowFilter =
+                "[Tên bệnh nhân] LIKE " + pattern +
+                " OR [Mã BN] LIKE " + pattern +
+                " OR [Mã chỉ định] LIKE " + pattern;
+        }
+
+        private static string EscapeDataViewLikeValue(string value)
+        {
+            var escaped = new StringBuilder();
+            foreach (char character in value ?? "")
+            {
+                switch (character)
+                {
+                    case '\'': escaped.Append("''"); break;
+                    case '%': escaped.Append("[%]"); break;
+                    case '*': escaped.Append("[*]"); break;
+                    case '[': escaped.Append("[[]"); break;
+                    case ']': escaped.Append("[]]"); break;
+                    default: escaped.Append(character); break;
+                }
+            }
+            return escaped.ToString();
         }
 
         private void Refresh_Click(object sender, RoutedEventArgs e)
