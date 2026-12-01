@@ -115,7 +115,7 @@ namespace PatientAppointmentManager.LanSync
                     RequiredString(request.Payload, "examCode");
                     RequiredString(request.Payload, "serviceName");
                     RequiredString(request.Payload, "injectionStatus");
-                    RequiredString(request.Payload, "createdAt");
+                    RequiredLocalTimestamp(request.Payload, "createdAt");
                     RequiredDate(request.Payload, "appointmentDate");
                     RequiredString(request.Payload, "shift");
                     if (RequiredString(request.Payload, "status") != "Đã hẹn")
@@ -134,13 +134,13 @@ namespace PatientAppointmentManager.LanSync
                     ValidateNextVersion(request);
                     if (RequiredString(request.Payload, "status") != "Đã trả lịch")
                         throw new InvalidDataException("ReturnAppointment status is invalid.");
-                    RequiredString(request.Payload, "returnedAt");
+                    RequiredLocalTimestamp(request.Payload, "returnedAt");
                     break;
 
                 case OfflineOperationType.DeleteAppointment:
                     if (!request.ExpectedRowVersion.HasValue)
                         throw new InvalidDataException("DeleteAppointment requires expectedRowVersion.");
-                    RequiredString(request.Payload, "deletedAt");
+                    RequiredUtcTimestamp(request.Payload, "deletedAt");
                     if (!request.Payload.TryGetValue("expectedRowVersion", out value) ||
                         ToInt64(value) != request.ExpectedRowVersion.Value)
                         throw new InvalidDataException("DeleteAppointment row version does not match request.");
@@ -191,6 +191,26 @@ namespace PatientAppointmentManager.LanSync
             if (!DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out parsed))
                 throw new InvalidDataException(key + " must use yyyy-MM-dd.");
+        }
+
+        // Local timestamps are emitted by the existing desktop workflow as DateTime.Now.ToString("s").
+        // Keep this exact format until the appointment model is migrated to explicit offsets.
+        private static void RequiredLocalTimestamp(IDictionary<string, object> values, string key)
+        {
+            string value = RequiredString(values, key);
+            DateTime parsed;
+            if (!DateTime.TryParseExact(value, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out parsed))
+                throw new InvalidDataException(key + " must use yyyy-MM-ddTHH:mm:ss local format.");
+        }
+
+        private static void RequiredUtcTimestamp(IDictionary<string, object> values, string key)
+        {
+            string value = RequiredString(values, key);
+            DateTimeOffset parsed;
+            if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out parsed)
+                || parsed.Offset != TimeSpan.Zero)
+                throw new InvalidDataException(key + " must be an ISO-8601 UTC timestamp.");
         }
 
         private static string ComputeRequestHash(string rawJson)
