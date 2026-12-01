@@ -73,6 +73,7 @@ namespace PatientAppointmentManager.LanSync
                             throw new InvalidOperationException("Loại thao tác đồng bộ không được hỗ trợ.");
                     }
 
+                    WriteChangeFeed(connection, transaction, request, newVersion);
                     string responseJson = _json.Serialize(new {
                         operationId = request.OperationId,
                         appointmentId = request.AppointmentId,
@@ -98,6 +99,57 @@ VALUES(@operationId,@clientId,@syncId,@type,@hash,@response,@appliedAt)";
                     transaction.Commit();
                     return new SyncOperationResult(responseJson, false);
                 }
+            }
+        }
+
+        private void WriteChangeFeed(SQLiteConnection c, SQLiteTransaction tx,
+            SyncOperationRequest request, long rowVersion)
+        {
+            var snapshot = new Dictionary<string, object>();
+            string changeType;
+            if (request.OperationType == OfflineOperationType.DeleteAppointment)
+            {
+                changeType = "delete";
+                snapshot["syncId"] = request.AppointmentId;
+                snapshot["deleted"] = true;
+                snapshot["rowVersion"] = rowVersion;
+                snapshot["deletedAtUtc"] = Value(request.Payload, "deletedAt");
+            }
+            else
+            {
+                changeType = "upsert";
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.Transaction = tx;
+                    cmd.CommandText = @"SELECT PatientCode,PatientName,Department,ExamCode,ServiceName,
+InjectionStatus,AppointmentDate,Shift,Status,CreatedAt,ReturnedAt,SyncId,RowVersion
+FROM Appointments WHERE SyncId=@syncId LIMIT 1";
+                    cmd.Parameters.AddWithValue("@syncId", request.AppointmentId);
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        if (!reader.Read())
+                            throw new InvalidOperationException("Không tìm thấy lịch để tạo change feed.");
+                        for (int i = 0; i < reader.FieldCount; i++)
+                            snapshot[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
+                    }
+                }
+                snapshot["deleted"] = false;
+            }
+
+            string snapshotJson = _json.Serialize(snapshot);
+            using (var insert = c.CreateCommand())
+            {
+                insert.Transaction = tx;
+                insert.CommandText = @"INSERT INTO SyncChanges
+(SyncId,ChangeType,RowVersion,SnapshotJson,ChangedAtUtc)
+VALUES(@syncId,@type,@version,@snapshot,@changedAt)";
+                insert.Parameters.AddWithValue("@syncId", request.AppointmentId);
+                insert.Parameters.AddWithValue("@type", changeType);
+                insert.Parameters.AddWithValue("@version", rowVersion);
+                insert.Parameters.AddWithValue("@snapshot", snapshotJson);
+                insert.Parameters.AddWithValue("@changedAt",
+                    DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+                insert.ExecuteNonQuery();
             }
         }
 
