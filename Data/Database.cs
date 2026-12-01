@@ -769,24 +769,55 @@ VALUES(@id, 'Đổi lịch', @now, @note)";
             {
                 c.Open();
                 using (var tx = c.BeginTransaction())
-                using (var cmd = c.CreateCommand())
                 {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = "DELETE FROM Appointments WHERE Id=@id";
-                    cmd.Parameters.AddWithValue("@id", id);
-                    int count = cmd.ExecuteNonQuery();
-                    if (count > 0)
+                    string syncId;
+                    long expectedVersion;
+                    using (var current = c.CreateCommand())
                     {
-                        using (var log = c.CreateCommand())
+                        current.Transaction = tx;
+                        current.CommandText = "SELECT SyncId, RowVersion FROM Appointments WHERE Id=@id";
+                        current.Parameters.AddWithValue("@id", id);
+                        using (var reader = current.ExecuteReader())
                         {
-                            log.Transaction = tx;
-                            log.CommandText = "DELETE FROM AuditLog WHERE AppointmentId=@id";
-                            log.Parameters.AddWithValue("@id", id);
-                            log.ExecuteNonQuery();
+                            if (!reader.Read())
+                            {
+                                tx.Commit();
+                                return 0;
+                            }
+                            syncId = Convert.ToString(reader["SyncId"]);
+                            expectedVersion = Convert.ToInt64(reader["RowVersion"]);
                         }
                     }
-                    tx.Commit();
-                    return count;
+
+                    // Queue the tombstone before removing the local row. Both actions
+                    // commit atomically, so a failed queue insert cannot lose the delete.
+                    EnqueueSync(c, tx, syncId,
+                        PatientAppointmentManager.LanSync.OfflineOperationType.DeleteAppointment,
+                        new {
+                            syncId = syncId,
+                            deletedAt = DateTime.UtcNow.ToString("o"),
+                            expectedRowVersion = expectedVersion
+                        }, expectedVersion);
+
+                    using (var cmd = c.CreateCommand())
+                    {
+                        cmd.Transaction = tx;
+                        cmd.CommandText = "DELETE FROM Appointments WHERE Id=@id";
+                        cmd.Parameters.AddWithValue("@id", id);
+                        int count = cmd.ExecuteNonQuery();
+                        if (count > 0)
+                        {
+                            using (var log = c.CreateCommand())
+                            {
+                                log.Transaction = tx;
+                                log.CommandText = "DELETE FROM AuditLog WHERE AppointmentId=@id";
+                                log.Parameters.AddWithValue("@id", id);
+                                log.ExecuteNonQuery();
+                            }
+                        }
+                        tx.Commit();
+                        return count;
+                    }
                 }
             }
         }
