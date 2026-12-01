@@ -47,7 +47,7 @@ namespace PatientAppointmentManager.LanSync
                             !string.Equals(priorHash, request.RequestHash, StringComparison.Ordinal))
                             throw new SyncOperationConflictException("OperationId đã được sử dụng cho request khác.");
                         transaction.Commit();
-                        return new SyncOperationResult(priorResponse, true);
+                        return new SyncOperationResult(CreateReplayResponse(priorResponse), true);
                     }
 
                     if (HasTombstone(connection, transaction, request.AppointmentId))
@@ -99,6 +99,15 @@ VALUES(@operationId,@clientId,@syncId,@type,@hash,@response,@appliedAt)";
                     return new SyncOperationResult(responseJson, false);
                 }
             }
+        }
+
+        private string CreateReplayResponse(string storedResponse)
+        {
+            // Keep the original committed result immutable in SyncOperations.
+            var response = _json.DeserializeObject(storedResponse) as Dictionary<string, object>;
+            if (response == null) throw new InvalidOperationException("Phản hồi idempotency đã lưu không hợp lệ.");
+            response["replayed"] = true;
+            return _json.Serialize(response);
         }
 
         private static bool TryGetOperation(SQLiteConnection c, SQLiteTransaction tx, string id,
