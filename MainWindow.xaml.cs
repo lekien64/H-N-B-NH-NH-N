@@ -1191,74 +1191,30 @@ namespace PatientAppointmentManager
   }
   function serviceCandidate(value, shown) {
     var v = clean(value);
-    if (!v || v.length <= shown.length) return '';
+    if (!v || v.length <= shown.length || v.length > 1200) return '';
     var n = norm(v);
-    // Ưu tiên chuỗi mô tả dịch vụ có cùng phần đầu với nội dung đang hiển thị.
     var prefix = norm(shown).replace(/[.…]+$/g, '').trim();
-    if (prefix && n.indexOf(prefix.substring(0, Math.min(prefix.length, 18))) < 0 &&
-        n.indexOf('chup') < 0 && n.indexOf('dich vu') < 0) return '';
-    if (v.length > 1200) return '';
+    // Chỉ nhận tooltip/thuộc tính thuộc đúng ô dịch vụ, có cùng phần đầu
+    // với nội dung hiển thị. Không lấy React Fiber/props vì có thể chứa
+    // dữ liệu của hàng khác hoặc dữ liệu cũ trong virtualized grid.
+    if (prefix.length >= 8 && n.indexOf(prefix) !== 0) return '';
     return v;
-  }
-  function deepServiceStrings(root, shown) {
-    var found = [], seen = [];
-    function walk(obj, depth) {
-      if (obj == null || depth > 5) return;
-      if (typeof obj === 'string') {
-        var candidate = serviceCandidate(obj, shown);
-        if (candidate) found.push(candidate);
-        return;
-      }
-      if (typeof obj !== 'object' || seen.indexOf(obj) >= 0) return;
-      seen.push(obj);
-      var keys;
-      try { keys = Object.keys(obj).slice(0, 80); } catch(e) { return; }
-      for (var i=0;i<keys.length;i++) {
-        var key = keys[i];
-        if (/^(_owner|_store|return|child|sibling|stateNode|alternate|dependencies)$/i.test(key)) continue;
-        try { walk(obj[key], depth + 1); } catch(e) {}
-      }
-    }
-    walk(root, 0);
-    found.sort(function(a,b){ return b.length-a.length; });
-    return found.length ? found[0] : '';
   }
   function getFullService(cell, shown) {
     if (!cell) return shown;
     var candidates = [];
-    // Thuộc tính title/aria-label/data-* có thể giữ nguyên nội dung trước khi CSS rút gọn.
     var nodes = [cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
     nodes.forEach(function(el) {
       ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a) {
-        try { var v = serviceCandidate(el.getAttribute(a), shown); if (v) candidates.push(v); } catch(e) {}
+        try { var c = serviceCandidate(el.getAttribute(a), shown); if (c) candidates.push(c); } catch(e) {}
       });
-      // React lưu dữ liệu gốc trong props/fiber dù textContent đã bị rút gọn.
-      try {
-        Object.keys(el).forEach(function(k) {
-          if (k.indexOf('__reactProps$') === 0) {
-            var v = deepServiceStrings(el[k], shown); if (v) candidates.push(v);
-          }
-          if (k.indexOf('__reactFiber$') === 0) {
-            var fiber = el[k], hops = 0;
-            while (fiber && hops++ < 8) {
-              var v1 = deepServiceStrings(fiber.memoizedProps, shown);
-              var v2 = deepServiceStrings(fiber.pendingProps, shown);
-              if (v1) candidates.push(v1); if (v2) candidates.push(v2);
-              fiber = fiber.return;
-            }
-          }
-        });
-      } catch(e) {}
     });
-    // Đọc Popover theo aria-describedby nếu phần tử đã tồn tại, không giả lập rê chuột.
     var serviceSpan = cell.querySelector('span[aria-describedby]');
     if (serviceSpan) {
       var describedId = serviceSpan.getAttribute('aria-describedby');
       var describedNode = describedId ? document.getElementById(describedId) : null;
       if (describedNode) {
-        var popoverInner = describedNode.querySelector('.ant-popover-inner') ||
-                           (describedNode.classList && describedNode.classList.contains('ant-popover-inner') ? describedNode : null);
-        var fullText = txt(popoverInner || describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
+        var fullText = txt(describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
         var c = serviceCandidate(fullText, shown); if (c) candidates.push(c);
       }
     }
@@ -1673,10 +1629,27 @@ namespace PatientAppointmentManager
         private static string DetectInjectionStatus(string serviceName)
         {
             string value = (serviceName ?? "").ToLowerInvariant();
-            string[] noTerms = { "không tiêm", "khong tiem", "không dùng thuốc cản quang", "khong dung thuoc can quang", "không sử dụng thuốc cản quang", "khong su dung thuoc can quang" };
-            foreach (string term in noTerms) if (value.Contains(term)) return "Không tiêm";
-            string[] yesTerms = { "có tiêm", "co tiem", "tiêm thuốc cản quang", "tiem thuoc can quang", "cản quang", "can quang" };
-            foreach (string term in yesTerms) if (value.Contains(term)) return "Có tiêm";
+            string normalized = value.Normalize(System.Text.NormalizationForm.FormD);
+            var chars = normalized.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray();
+            normalized = new string(chars).Replace('đ', 'd').Replace('Đ', 'd');
+            normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"\s+", " ").Trim();
+
+            string[] noTerms = {
+                "khong tiem", "khong dung thuoc can quang",
+                "khong su dung thuoc can quang", "khong tiem thuoc can quang",
+                "khong can tiem", "khong tiem can quang"
+            };
+            foreach (string term in noTerms)
+                if (normalized.Contains(term)) return "Không tiêm";
+
+            string[] yesTerms = {
+                "co tiem", "co tiem thuoc can quang",
+                "tiem thuoc can quang", "su dung thuoc can quang",
+                "can tiem thuoc can quang"
+            };
+            foreach (string term in yesTerms)
+                if (normalized.Contains(term)) return "Có tiêm";
+
             return "Chưa xác định";
         }
 
