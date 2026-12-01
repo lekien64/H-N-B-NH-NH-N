@@ -100,3 +100,14 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Token thô chỉ được trả về đúng một lần cho mã gọi; registry chỉ lưu SHA-256 hash. Không ghi token thô vào log, SQLite, hoặc file cấu hình.
 - Người quản trị máy chủ phải chuyển token đến máy trạm qua kênh nội bộ đáng tin cậy. Chưa có giao diện ghép đôi/cấp phát token và chưa có cơ chế lưu token DPAPI ở client.
 - Không bật API ghi hoặc OfflineSyncWorker chỉ vì đã có helper cấp token. API ghi vẫn phải chờ xử lý giao dịch nguyên tử, idempotency, RowVersion, tombstone và kiểm thử tích hợp.
+
+
+## Ghép đôi máy trạm và lưu thông tin xác thực (nền tảng)
+
+Đã thêm hai lớp độc lập, chưa nối vào giao diện hoặc API công khai:
+
+- `SyncPairingService`: máy chủ quản trị cục bộ tạo mã ghép đôi 8 chữ số, hiệu lực 5 phút. Chỉ lưu SHA-256 của mã. Mã chỉ được tiêu thụ một lần; việc đánh dấu đã dùng và tạo bản ghi `SyncClients` diễn ra trong cùng transaction SQLite.
+- `SyncClientCredentialStore`: lưu ClientId và bearer token trên máy trạm bằng DPAPI `CurrentUser`; file được ghi dưới dạng mã hóa và thay thế nguyên tử. Có thể đọc lại hoặc xóa thông tin ghép đôi của người dùng Windows hiện tại.
+- Khi ghép đôi thành công, token gốc chỉ được trả về một lần từ phương thức Pair. Mã gọi trong tương lai phải truyền token qua HTTPS và lưu bằng credential store; không ghi token ra log.
+
+**Giới hạn và điều kiện trước khi sử dụng:** Chưa có UI tạo/nhập mã, chưa có endpoint ghép đôi HTTPS, chưa có quy trình xác nhận danh tính máy chủ/chứng thư ở máy khách, chưa có giao diện thu hồi và chưa có kiểm thử hai máy. Mã ghép đôi 8 chữ số chỉ được tạo từ phiên quản trị cục bộ đáng tin cậy, không được phơi ra Internet hoặc endpoint không xác thực. Không coi chức năng ghép đôi LAN là đã sẵn sàng vận hành.
