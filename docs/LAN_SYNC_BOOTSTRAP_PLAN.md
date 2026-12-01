@@ -4,7 +4,7 @@
 
 Tài liệu này chốt quy trình khởi tạo máy khách trước khi cho phép nhận change feed. Hiện tại `SyncChangeApplier` chỉ áp dụng từng change đã có thứ tự; nó KHÔNG phải công cụ nhập dữ liệu ban đầu. Không gọi applier trên một database đang chứa lịch độc lập chưa được đối chiếu.
 
-Trạng thái: thiết kế, chưa triển khai endpoint hoặc giao diện bootstrap. API ghi vẫn phải tắt và OfflineSyncWorker không được tự khởi động.
+Trạng thái: endpoint đọc snapshot ban đầu đã được thêm ở `GET /sync/bootstrap` (chỉ chế độ per-client registry). Endpoint trả snapshot đầy đủ có watermark trong một SQLite transaction và từ chối snapshot vượt 12 MiB. Staging importer, xác minh checksum, kích hoạt nguyên tử và giao diện bootstrap CHƯA triển khai. API ghi vẫn phải tắt và OfflineSyncWorker không được tự khởi động.
 
 ## 1. Vì sao phải bootstrap trước
 
