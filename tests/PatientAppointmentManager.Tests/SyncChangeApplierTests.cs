@@ -1,7 +1,6 @@
 using System;
 using System.Data.SQLite;
 using System.IO;
-using System.IO;
 using System.Web.Script.Serialization;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PatientAppointmentManager.LanSync;
