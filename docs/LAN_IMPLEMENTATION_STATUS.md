@@ -132,3 +132,10 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Các thao tác đứng sau không được gửi vượt qua xung đột chưa xử lý. Đây là lựa chọn bảo thủ để tránh thao tác đổi lịch/trả hẹn/xóa lịch sau đó làm sai thứ tự nghiệp vụ.
 - Sau khi có giao diện xử lý xung đột và quy trình tiếp tục đồng bộ, worker mới được phép chạy lại.
 - Đây chưa phải bộ xử lý xung đột hoàn chỉnh; API ghi phía máy chủ vẫn chưa bật.
+
+
+## Đặc tả API ghi đồng bộ
+
+Đã bổ sung `docs/SYNC_OPERATION_API_CONTRACT.md` làm hợp đồng cho endpoint `POST /api/v1/sync/operations`. Tài liệu chốt cấu trúc request hiện worker gửi, quy tắc idempotency, kiểm tra ClientId theo token, RowVersion cho tạo/đổi/trả/xóa, tombstone, mã phản hồi và ranh giới transaction.
+
+Đây mới là đặc tả để tránh viết lệch giao thức giữa worker và máy chủ. **Chưa có processor thực thi và endpoint ghi vẫn trả HTTP 501; Worker chưa được bật.** Các bài kiểm thử tích hợp bằng dữ liệu giả lập là điều kiện bắt buộc trước khi mở khóa.
