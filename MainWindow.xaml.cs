@@ -2360,12 +2360,20 @@ namespace PatientAppointmentManager
 
         private static string EscapeDataViewLikeValue(string value)
         {
-            return (value ?? "")
-                .Replace("[", "[[]")
-                .Replace("]", "[]]")
-                .Replace("%", "[%]")
-                .Replace("*", "[*]")
-                .Replace("'", "''");
+            var escaped = new StringBuilder();
+            foreach (char character in value ?? "")
+            {
+                switch (character)
+                {
+                    case '\'': escaped.Append("''"); break;
+                    case '%': escaped.Append("[%]"); break;
+                    case '*': escaped.Append("[*]"); break;
+                    case '[': escaped.Append("[[]"); break;
+                    case ']': escaped.Append("[]]"); break;
+                    default: escaped.Append(character); break;
+                }
+            }
+            return escaped.ToString();
         }
 
         private void Refresh_Click(object sender, RoutedEventArgs e)
