@@ -13,6 +13,9 @@
     <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\PatientAppointmentManager.csproj" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\PatientAppointmentManager.csproj" />
   </ItemGroup>
 </Project>
