@@ -132,11 +132,28 @@ Không đưa tên bệnh nhân, mã bệnh nhân, payload, token hoặc exceptio
 - Worker gửi tuần tự theo Sequence và giữ nguyên OperationId khi retry.
 - Khi nhận 409, worker dừng tại thao tác xung đột; các thao tác sau không được vượt qua.
 - Chỉ tiếp tục sau khi có giao diện xử lý xung đột và người dùng xác nhận cách giải quyết.
-- GET danh sách hiện tại chưa phải change feed. Trước khi đồng bộ nhiều máy phải bổ sung cursor/change feed có tombstone, quy tắc khởi tạo máy mới và quy trình hợp nhất dữ liệu ban đầu.
+- Máy chủ hiện có GET /api/v1/sync/changes?after={cursor}&limit={1..500}, yêu cầu token riêng từng máy. Feed dùng Sequence tăng đơn điệu và chứa snapshot upsert hoặc tombstone. Vẫn cần quy tắc khởi tạo máy mới và quy trình hợp nhất dữ liệu ban đầu.
 - Không tự động ghi đè dữ liệu cục bộ bằng GET trước khi có chiến lược merge đã kiểm thử.
 
 ## 6. Điều kiện mở khóa endpoint ghi
 
 Chỉ bật endpoint sau khi có kiểm thử tự động bằng dữ liệu giả lập cho: retry cùng OperationId, tái sử dụng OperationId với payload khác, hai máy sửa cùng lịch, trả lịch đồng thời đổi lịch, xóa đồng thời với thao tác cũ, token bị thu hồi, ClientId giả mạo, máy chủ khởi động lại giữa transaction, mất mạng và phục hồi. Phải kiểm tra trên Windows 7 SP1 x64 và Windows 11.
 
-**Hiện tại API POST/PUT/DELETE vẫn trả 501 và OfflineSyncWorker chưa được bật trong ứng dụng. Không sử dụng dữ liệu bệnh nhân thật để thử nghiệm.**
+**Trạng thái triển khai hiện tại:** POST /api/v1/sync/operations đã được nối vào LanApiServer nhưng chỉ hoạt động khi bật tường minh bằng enableWriteApi=true trong chế độ SyncClientRegistry; mặc định vẫn khóa và trả 503. PUT/DELETE không được hỗ trợ. OfflineSyncWorker chưa được bật trong ứng dụng. Không sử dụng dữ liệu bệnh nhân thật để thử nghiệm.
+
+
+## 7. Change feed hiện thực
+
+Mỗi thao tác tạo/đổi/trả/xóa được processor ghi vào bảng SyncChanges trong cùng transaction với Appointments, SyncOperations và tombstone tương ứng. Sequence là cursor tăng đơn điệu, không phụ thuộc đồng hồ máy khách.
+
+Request:
+- `GET /api/v1/sync/changes?after=0&limit=200`
+- Bearer token riêng từng ClientId là bắt buộc; chế độ token chung cũ bị từ chối.
+- after là số nguyên không âm; limit từ 1 đến 500.
+
+Response gồm:
+- `changes[]`: sequence, syncId, changeType, rowVersion, snapshot (JSON được đóng gói dạng chuỗi), changedAtUtc.
+- `nextCursor`: sequence cuối cùng trả về, hoặc giữ nguyên cursor nếu không có dữ liệu.
+- `hasMore`: true khi trang trả đủ số limit.
+
+Endpoint này mới cung cấp dữ liệu thay đổi phía máy chủ. Client pull, lưu cursor bền vững, áp dụng snapshot không tạo Outbox và xử lý xung đột vẫn chưa triển khai. Không được bật Worker chỉ dựa trên việc endpoint đã tồn tại.
