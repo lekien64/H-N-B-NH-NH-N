@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -22,6 +23,8 @@ namespace PatientAppointmentManager.LanSync
         private readonly HttpListener _listener = new HttpListener();
         private readonly LanServerOptions _options;
         private readonly SyncClientRegistry _clientRegistry;
+        private readonly bool _writeApiEnabled;
+        private readonly SyncOperationProcessor _operationProcessor;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private CancellationTokenSource _stop;
 
@@ -43,7 +46,7 @@ namespace PatientAppointmentManager.LanSync
         /// Per-client authentication mode. All registered clients have equal read permissions.
         /// Write endpoints remain disabled until atomic server-side operation processing is complete.
         /// </summary>
-        public LanApiServer(string httpsPrefix, SyncClientRegistry clientRegistry)
+        public LanApiServer(string httpsPrefix, SyncClientRegistry clientRegistry, bool enableWriteApi = false)
         {
             Uri uri;
             if (string.IsNullOrWhiteSpace(httpsPrefix)
@@ -56,6 +59,17 @@ namespace PatientAppointmentManager.LanSync
 
             _options = new LanServerOptions { HttpsPrefix = httpsPrefix };
             _clientRegistry = clientRegistry;
+            _writeApiEnabled = enableWriteApi;
+            if (_writeApiEnabled)
+            {
+                // Database.Initialize() must have completed before starting the listener.
+                string folder = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "PatientAppointmentManager");
+                string databasePath = System.IO.Path.Combine(folder, "appointments.db");
+                _operationProcessor = new SyncOperationProcessor(
+                    "Data Source=" + databasePath + ";Version=3;");
+            }
             _listener.Prefixes.Add(httpsPrefix);
             _json.MaxJsonLength = 4 * 1024 * 1024;
             _json.RecursionLimit = 32;
@@ -177,6 +191,71 @@ namespace PatientAppointmentManager.LanSync
                     return;
                 }
 
+
+                string operationsPath = apiBase + "/sync/operations";
+                if (string.Equals(path, operationsPath, StringComparison.OrdinalIgnoreCase)
+                    && context.Request.HttpMethod == "POST")
+                {
+                    if (!_writeApiEnabled || _clientRegistry == null || _operationProcessor == null)
+                    {
+                        WriteJson(context.Response, 503, new { error = "write_api_disabled" });
+                        return;
+                    }
+
+                    if (context.Request.ContentLength64 > 256 * 1024)
+                    {
+                        WriteJson(context.Response, 413, new { error = "request_too_large" });
+                        return;
+                    }
+
+                    string rawBody;
+                    try { rawBody = ReadBoundedUtf8Body(context.Request.InputStream, 256 * 1024); }
+                    catch (InvalidDataException)
+                    {
+                        WriteJson(context.Response, 413, new { error = "request_too_large" });
+                        return;
+                    }
+                    catch (DecoderFallbackException)
+                    {
+                        WriteJson(context.Response, 400, new { error = "invalid_utf8" });
+                        return;
+                    }
+
+                    SyncOperationRequest operation;
+                    try
+                    {
+                        operation = SyncOperationRequest.ParseAndValidate(
+                            rawBody, context.Request.Headers["Idempotency-Key"], authenticatedClientId);
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        WriteJson(context.Response, 403, new { error = "client_identity_mismatch" });
+                        return;
+                    }
+                    catch (InvalidDataException)
+                    {
+                        WriteJson(context.Response, 400, new { error = "invalid_operation_request" });
+                        return;
+                    }
+
+                    try
+                    {
+                        SyncOperationResult result = _operationProcessor.Apply(operation, authenticatedClientId);
+                        WriteRawJson(context.Response, 200, result.ResponseJson);
+                        return;
+                    }
+                    catch (SyncOperationConflictException)
+                    {
+                        WriteJson(context.Response, 409, new { error = "sync_conflict" });
+                        return;
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        WriteJson(context.Response, 403, new { error = "forbidden" });
+                        return;
+                    }
+                }
+
                 // Do not silently accept write operations before concurrency controls exist.
                 if (context.Request.HttpMethod == "POST" || context.Request.HttpMethod == "PUT" || context.Request.HttpMethod == "DELETE")
                 {
@@ -237,6 +316,35 @@ namespace PatientAppointmentManager.LanSync
 
             result = parsed.Date;
             return true;
+        }
+
+
+        private static string ReadBoundedUtf8Body(Stream input, int maximumBytes)
+        {
+            using (var buffer = new MemoryStream())
+            {
+                byte[] chunk = new byte[8192];
+                int read;
+                while ((read = input.Read(chunk, 0, chunk.Length)) > 0)
+                {
+                    if (buffer.Length + read > maximumBytes)
+                        throw new InvalidDataException("Request body exceeds the configured limit.");
+                    buffer.Write(chunk, 0, read);
+                }
+                return new UTF8Encoding(false, true).GetString(buffer.ToArray());
+            }
+        }
+
+        private void WriteRawJson(HttpListenerResponse response, int statusCode, string json)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(json ?? "{}");
+            response.StatusCode = statusCode;
+            response.ContentType = "application/json; charset=utf-8";
+            response.ContentEncoding = Encoding.UTF8;
+            response.ContentLength64 = bytes.Length;
+            response.Headers["Cache-Control"] = "no-store";
+            using (var output = response.OutputStream)
+                output.Write(bytes, 0, bytes.Length);
         }
 
         private void WriteJson(HttpListenerResponse response, int statusCode, object value)
