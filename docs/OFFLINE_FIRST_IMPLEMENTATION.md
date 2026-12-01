@@ -6,16 +6,18 @@
 - OperationId GUID ổn định cho từng thao tác; gồm ClientId, AppointmentId, loại thao tác, payload, RowVersion kỳ vọng, thời điểm UTC và số lần thử.
 - Payload được mã hóa bằng Windows DPAPI CurrentUser; file hàng đợi không lưu JSON bệnh nhân dạng rõ.
 - Payload Outbox được mã hóa bằng DPAPI CurrentUser.
-- Tạo/đổi/trả lịch và ghi Outbox dùng chung một kết nối và transaction SQLite, tránh tình trạng lưu lịch thành công nhưng mất sự kiện đồng bộ khi ứng dụng đóng đột ngột.
+- Tạo/đổi/trả/xóa một lịch đơn lẻ và ghi Outbox dùng chung một kết nối và transaction SQLite, tránh tình trạng lưu lịch thành công nhưng mất sự kiện đồng bộ khi ứng dụng đóng đột ngột.
+- Xóa một lịch đơn lẻ phát sinh DeleteAppointment, mang theo SyncId và RowVersion kỳ vọng để máy chủ xử lý tombstone có kiểm soát.
+- Xóa hàng loạt hiện vẫn là dọn dữ liệu cục bộ, chưa đồng bộ; cần khóa chức năng này trên môi trường nhiều máy cho đến khi có cơ chế quản trị xóa hàng loạt.
 - Worker gửi tuần tự và giữ nguyên OperationId khi thử lại.
 - HTTP 409 được lưu thành xung đột, giữ nguyên thao tác và phản hồi máy chủ.
 - Khi khởi động lại, các thao tác đang gửi được đưa về Pending để gửi lại an toàn.
-- Hỗ trợ mô hình thao tác tạo lịch, đổi lịch và trả hẹn.
+- Hỗ trợ mô hình thao tác tạo lịch, đổi lịch, trả hẹn và xóa lịch đơn lẻ.
 
 ## Cách tích hợp
 
 1. `Database.Initialize()` tạo một ClientId ổn định trong bảng `SyncClientIdentity`.
-2. Các hàm `Database.Add`, `UpdateAppointmentSchedule` và `Return` ghi payload đã mã hóa vào Outbox trong cùng transaction với cập nhật lịch.
+2.  Các hàm `Database.Add`, `UpdateAppointmentSchedule`, `Return` và `DeleteAppointment` ghi payload đã mã hóa vào Outbox trong cùng transaction với cập nhật lịch.
 3. `OfflineSyncStore` dùng chung file `appointments.db` để đọc/gửi hàng đợi và ghi trạng thái.
 4. Khi máy chủ sẵn sàng, dùng `GetSummary` để hiển thị trạng thái và gọi Worker sau khi đã cấu hình xác thực.
 
