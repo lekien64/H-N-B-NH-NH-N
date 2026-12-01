@@ -41,16 +41,13 @@ namespace PatientAppointmentManager.LanSync
                     if (op==null) break;
                     try
                     {
-                        var body=new {
-                            operationId=op.OperationId, clientId=op.ClientId, appointmentId=op.AppointmentId,
-                            operationType=op.OperationType.ToString(), expectedRowVersion=op.ExpectedRowVersion,
-                            createdAtUtc=op.CreatedAtUtc.ToString("o"), payload=_json.DeserializeObject(op.PayloadJson)
-                        };
+                        if (string.IsNullOrWhiteSpace(op.RequestBody))
+                            throw new InvalidOperationException("Thiếu request body đã lưu trong Outbox.");
                         using (var request=new HttpRequestMessage(HttpMethod.Post,_endpoint))
                         {
                             request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",_token);
                             request.Headers.Add("Idempotency-Key",op.OperationId);
-                            request.Content=new StringContent(_json.Serialize(body),Encoding.UTF8,"application/json");
+                            request.Content=new StringContent(op.RequestBody,Encoding.UTF8,"application/json");
                             using (var response=await _http.SendAsync(request,cancellationToken).ConfigureAwait(false))
                             {
                                 string responseBody=await response.Content.ReadAsStringAsync().ConfigureAwait(false);
