@@ -47,6 +47,19 @@ CREATE TABLE AuditLog(
                 command.ExecuteNonQuery();
             }
             _applier = new SyncChangeApplier(_connectionString);
+            using (var connection = new SQLiteConnection(_connectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = @"INSERT INTO SyncBootstrapState
+(ServerKey,State,SnapshotId,Watermark,Sha256,AppointmentCount,TombstoneCount,ActivatedAtUtc)
+VALUES(@server,'Ready',@snapshot,0,@sha,0,0,@at)";
+                command.Parameters.AddWithValue("@server", ServerKey);
+                command.Parameters.AddWithValue("@snapshot", Guid.NewGuid().ToString("D"));
+                command.Parameters.AddWithValue("@sha", new string('0', 64));
+                command.Parameters.AddWithValue("@at", DateTime.UtcNow.ToString("o"));
+                command.ExecuteNonQuery();
+            }
         }
 
         [TestCleanup]
@@ -54,6 +67,27 @@ CREATE TABLE AuditLog(
         {
             SQLiteConnection.ClearAllPools();
             try { if (File.Exists(_dbPath)) File.Delete(_dbPath); } catch { }
+        }
+
+        [TestMethod]
+        public void Apply_RejectsChangeWhenBootstrapIsNotReady()
+        {
+            using (var connection = new SQLiteConnection(_connectionString))
+            using (var command = connection.CreateCommand())
+            {
+                connection.Open();
+                command.CommandText = "DELETE FROM SyncBootstrapState WHERE ServerKey=@server";
+                command.Parameters.AddWithValue("@server", ServerKey);
+                command.ExecuteNonQuery();
+            }
+
+            string syncId = Guid.NewGuid().ToString("D");
+            Assert.ThrowsException<InvalidOperationException>(() =>
+                _applier.Apply(ServerKey, UpsertChange(1, syncId, 1, "2026-12-05", "Sáng")));
+
+            Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM SyncPullState"));
+            Assert.AreEqual(0L, Scalar("SELECT COUNT(*) FROM Outbox"));
         }
 
         [TestMethod]
