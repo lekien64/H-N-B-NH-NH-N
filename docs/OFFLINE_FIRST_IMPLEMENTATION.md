@@ -46,3 +46,10 @@ Chỉ thử bằng dữ liệu giả lập. Cần IT bệnh viện phê duyệt 
 Cơ sở dữ liệu hiện được khởi tạo thêm các bảng `SyncClients`, `SyncOperations`, `SyncTombstones` và `SyncAdminAudit` để chuẩn bị quản lý máy khách, chống ghi trùng, lưu dấu xóa và nhật ký quản trị.
 
 Các bảng này mới là cấu trúc lưu trữ, chưa được API sử dụng. Việc đồng bộ hai chiều, xử lý xung đột và xóa toàn bộ có xác thực vẫn chưa triển khai. Worker tiếp tục phải tắt.
+
+
+## Token riêng cho từng máy
+
+Đã thêm lớp `SyncClientRegistry` để đăng ký ClientId, xác thực token riêng, ghi nhận lần hoạt động và thu hồi máy khách. Cơ sở dữ liệu chỉ lưu SHA-256 của token. Các máy được xác thực riêng nhưng không phân cấp quyền tạo/đổi/trả/xóa lịch đơn lẻ.
+
+Lớp này hiện mới là nền tảng, chưa được nối vào API hoặc giao diện ghép đôi. Chưa có cấp phát token thực tế cho máy khách; tiếp tục giữ Worker tắt.
