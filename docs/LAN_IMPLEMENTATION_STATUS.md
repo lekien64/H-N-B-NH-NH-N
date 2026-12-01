@@ -37,3 +37,15 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Chi tiết: `docs/OFFLINE_FIRST_IMPLEMENTATION.md`.
 
 **Chưa đủ điều kiện bật sử dụng:** API máy chủ nhận giao dịch `POST /api/v1/sync/operations` chưa có; chưa có cache/bản nháp offline, giao diện trạng thái, xử lý xung đột hoặc nối các nút nghiệp vụ vào Outbox. Vì vậy hiện tại ứng dụng chưa hỗ trợ người dùng thao tác offline thực tế. Không phát hành hoặc dùng dữ liệu bệnh nhân thật ở trạng thái này.
+
+## Cập nhật giai đoạn mã định danh và phiên bản lịch
+
+Đã bổ sung vào nhánh triển khai:
+
+- Cột `SyncId` dạng GUID để nhận diện cùng một lịch giữa các cơ sở dữ liệu; không dùng `Appointments.Id` vì đây là ID tự tăng cục bộ trên từng máy.
+- Cột `RowVersion` để chuẩn bị kiểm soát cập nhật đồng thời.
+- Khi ứng dụng khởi tạo cơ sở dữ liệu cũ, các lịch hiện có được cấp `SyncId` một lần và giữ ổn định ở những lần mở sau.
+- Tạo unique index cho `SyncId`.
+- Lịch mới được cấp GUID ngay khi ghi; thao tác đổi lịch và trả hẹn tăng `RowVersion`.
+
+**Giới hạn hiện tại:** mới hoàn thành lớp định danh và phiên bản dữ liệu. Chưa nối Outbox vào các thao tác UI. Worker vẫn chưa được bật. API nhận thao tác ghi chưa được triển khai. Cần xử lý quyền theo từng ClientId và đưa ghi lịch + ghi Outbox vào cùng một transaction cục bộ trước khi bật gửi tự động. Chưa có kết quả build mới cho hai commit này tại thời điểm cập nhật.
