@@ -99,6 +99,39 @@ CREATE TABLE IF NOT EXISTS SyncConflicts(
     DetectedAtUtc TEXT NOT NULL,
     ServerSnapshotJson TEXT NULL,
     Message TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS SyncClients(
+    ClientId TEXT PRIMARY KEY,
+    DisplayName TEXT NOT NULL,
+    TokenHash TEXT NOT NULL UNIQUE,
+    IsRevoked INTEGER NOT NULL DEFAULT 0,
+    CreatedAtUtc TEXT NOT NULL,
+    LastSeenAtUtc TEXT NULL
+);
+CREATE TABLE IF NOT EXISTS SyncOperations(
+    OperationId TEXT PRIMARY KEY,
+    ClientId TEXT NOT NULL,
+    AppointmentSyncId TEXT NOT NULL,
+    OperationType INTEGER NOT NULL,
+    RequestHash TEXT NOT NULL,
+    ResponseJson TEXT NOT NULL,
+    AppliedAtUtc TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_SyncOperations_Appointment
+ON SyncOperations(AppointmentSyncId, AppliedAtUtc);
+CREATE TABLE IF NOT EXISTS SyncTombstones(
+    SyncId TEXT PRIMARY KEY,
+    DeletedAtUtc TEXT NOT NULL,
+    RowVersion INTEGER NOT NULL,
+    DeletedByClientId TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS SyncAdminAudit(
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    Action TEXT NOT NULL,
+    ActionAtUtc TEXT NOT NULL,
+    MachineName TEXT NOT NULL,
+    AffectedCount INTEGER NOT NULL DEFAULT 0,
+    Details TEXT NOT NULL DEFAULT ''
 );";
                     cmd.ExecuteNonQuery();
                 }
