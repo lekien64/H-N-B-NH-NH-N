@@ -21,6 +21,8 @@ Ngày cập nhật: 2026-12-01
 - SyncClientRegistry chỉ lưu SHA-256 token hash và hỗ trợ thu hồi token.
 - OfflineSyncStore lưu request body đã bảo vệ bằng Windows DPAPI để retry với cùng OperationId/body.
 - OfflineSyncWorker gửi tuần tự, dừng khi gặp 409; Worker chưa được tự động khởi chạy trong ứng dụng.
+- `SyncChangeApplier` đã được thêm để áp dụng từng change-feed entry trong transaction, lưu cursor cùng transaction và ghi nhận xung đột khi Outbox còn thao tác chưa đồng bộ. Bộ xử lý không tạo Outbox khi áp dụng thay đổi từ máy chủ.
+- `SyncChangeApplier` hiện là thành phần độc lập, chưa được nối vào Worker/UI; chỉ được dùng sau khi hoàn tất bootstrap/snapshot ban đầu và kiểm thử hợp nhất dữ liệu.
 
 ## Các cổng còn phải qua trước khi bật ghi/Worker
 
