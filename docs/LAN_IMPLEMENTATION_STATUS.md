@@ -153,3 +153,11 @@ Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không b
 - Kiểm tra SyncId trong payload trùng AppointmentId.
 
 Lớp này chỉ xác thực dữ liệu đầu vào, **không mở endpoint và không ghi cơ sở dữ liệu**. Cần kiểm thử đơn vị cho request hợp lệ, thiếu trường, sai kiểu, sai ClientId, sai Idempotency-Key và RowVersion không liên tục trước khi nối vào processor giao dịch.
+
+
+## Hash yêu cầu và siết kiểm tra payload
+
+- Bộ kiểm tra `SyncOperationRequest` tính SHA-256 trên nguyên văn UTF-8 của request body để chuẩn bị kiểm tra idempotency phía máy chủ.
+- GUID `OperationId` và `AppointmentId` yêu cầu đúng định dạng `D`; payload tạo lịch bắt buộc có `createdAt`.
+- Hợp đồng API đã ghi rõ retry cùng OperationId phải giữ nguyên nội dung request body để hash không thay đổi.
+- Thay đổi chỉ tăng độ chặt của parser; chưa có processor ghi SQLite và endpoint POST/PUT/DELETE vẫn trả 501.
