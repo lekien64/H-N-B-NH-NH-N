@@ -26,3 +26,14 @@ Nhánh: `feature/lan-sync-implementation`
 ## Quy tắc an toàn
 
 Không mở API qua HTTP thuần. Không chia sẻ file SQLite qua SMB. Không bật ghi từ máy khách cho đến khi hoàn thành RowVersion, idempotency, kiểm tra quyền và kiểm thử xung đột. Chỉ dùng dữ liệu giả lập trong giai đoạn phát triển.
+
+
+## Offline-first: nền tảng Outbox đã thêm
+
+- Thêm mô hình thao tác tạo lịch/đổi lịch/trả hẹn và trạng thái hàng đợi.
+- Thêm Outbox SQLite riêng trên máy khách, mã hóa payload bằng DPAPI CurrentUser, WAL + synchronous FULL.
+- Thêm worker gửi tuần tự, giữ OperationId khi retry, lưu HTTP 409 thành xung đột.
+- Thêm khôi phục thao tác đang gửi sau khi ứng dụng đóng đột ngột.
+- Chi tiết: `docs/OFFLINE_FIRST_IMPLEMENTATION.md`.
+
+**Chưa đủ điều kiện bật sử dụng:** API máy chủ nhận giao dịch `POST /api/v1/sync/operations` chưa có; chưa có cache/bản nháp offline, giao diện trạng thái, xử lý xung đột hoặc nối các nút nghiệp vụ vào Outbox. Vì vậy hiện tại ứng dụng chưa hỗ trợ người dùng thao tác offline thực tế. Không phát hành hoặc dùng dữ liệu bệnh nhân thật ở trạng thái này.
