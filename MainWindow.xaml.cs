@@ -357,7 +357,8 @@ namespace PatientAppointmentManager
             }
             catch (Exception ex)
             {
-                DisableAutomaticCloudBackupCheckBox.IsChecked = !DisableAutomaticCloudBackup;
+                DisableAutomaticCloudBackup = !DisableAutomaticCloudBackup;
+                DisableAutomaticCloudBackupCheckBox.IsChecked = DisableAutomaticCloudBackup;
                 ShowAppMessage("Không thể lưu tùy chọn sao lưu tự động: " + ex.Message);
             }
         }
