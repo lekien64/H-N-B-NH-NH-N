@@ -97,7 +97,7 @@ jobs:
             -Recurse -File `
             -Include "PatientAppointmentManager.exe","SoHenBN.exe" |
             Where-Object {
-              $_.FullName -notmatch '[\\/](\.git|obj)[\\/]'
+              $_.FullName -notmatch '[\\/](\.git|obj|tools)[\\/]'
             } |
             Sort-Object {
               if ($_.FullName -match '[\\/]bin[\\/]') {
