@@ -211,10 +211,13 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
                 connection.Open();
                 string backupPath = CreatePreActivationBackup(connection, livePath);
 
-                // Convert the live database before ATTACH. SQLite may reject changing
-                // main.journal_mode while another database is attached (SQLITE_LOCKED).
-                // The verified pre-activation backup above still captures the original
-                // committed WAL-mode state before this change.
+                // The online backup can leave the current SQLite handle holding
+                // resources until it is closed. In WAL mode, checkpoint first, then
+                // release and reopen the handle before requesting the journal transition.
+                // The backup above captures the original committed WAL-mode database.
+                EnsureWalCheckpointCompleted(connection);
+                connection.Close();
+                connection.Open();
                 SetJournalMode(connection, "main", "DELETE");
                 SetSynchronousFull(connection, "main");
 
@@ -405,6 +408,22 @@ VALUES(@server,'Ready',@snapshot,@watermark,@sha,@appointments,@tombstones,@at)"
             if (!string.Equals(ReadJournalMode(connection, "main"), "delete", StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(ReadJournalMode(connection, "bootstrap_stage"), "delete", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Không thể bật rollback journal cho cả hai database; đã dừng kích hoạt để bảo vệ tính nguyên tử.");
+        }
+
+        private static void EnsureWalCheckpointCompleted(SQLiteConnection connection)
+        {
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA main.wal_checkpoint(TRUNCATE)";
+                using (var reader = command.ExecuteReader())
+                {
+                    if (!reader.Read())
+                        throw new InvalidOperationException("Không nhận được kết quả WAL checkpoint trước bootstrap.");
+                    int busy = Convert.ToInt32(reader[0]);
+                    if (busy != 0)
+                        throw new InvalidOperationException("Không thể hoàn tất WAL checkpoint vì database đang được sử dụng; bootstrap đã dừng an toàn.");
+                }
+            }
         }
 
         private static void SetJournalMode(SQLiteConnection connection, string schema, string mode)
