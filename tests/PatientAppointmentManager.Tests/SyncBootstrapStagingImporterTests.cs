@@ -245,6 +245,39 @@ INSERT INTO WalModeBackupMarker(Value) VALUES('COMMITTED_BEFORE_BOOTSTRAP');";
         }
 
         [TestMethod]
+        public void Activate_RejectsMismatchedExistingReadyStateWithoutOverwriting()
+        {
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(23, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
+            CreateEmptyLiveDatabase();
+
+            const string serverKey = "https://server.example/api/v1/";
+            using (var live = new SQLiteConnection(_liveConnectionString))
+            using (var command = live.CreateCommand())
+            {
+                live.Open();
+                command.CommandText = @"
+CREATE TABLE SyncBootstrapState(
+ ServerKey TEXT PRIMARY KEY, State TEXT NOT NULL, SnapshotId TEXT NOT NULL,
+ Watermark INTEGER NOT NULL, Sha256 TEXT NOT NULL, AppointmentCount INTEGER NOT NULL,
+ TombstoneCount INTEGER NOT NULL, ActivatedAtUtc TEXT NOT NULL);
+INSERT INTO SyncBootstrapState
+(ServerKey,State,SnapshotId,Watermark,Sha256,AppointmentCount,TombstoneCount,ActivatedAtUtc)
+VALUES('https://server.example/api/v1/','Ready','00000000-0000-0000-0000-000000000001',
+99,'different-checksum',0,0,'2026-12-02T00:00:00Z');";
+                command.ExecuteNonQuery();
+            }
+
+            Assert.ThrowsException<InvalidOperationException>(() =>
+                importer.Activate(_liveConnectionString, serverKey));
+
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(0L, LiveScalar("SELECT COUNT(*) FROM SyncTombstones"));
+            Assert.AreEqual(99L, LiveScalar("SELECT Watermark FROM SyncBootstrapState WHERE ServerKey='" + serverKey + "'"));
+            Assert.AreEqual("Validated", Text("SELECT State FROM BootstrapStageInfo"));
+        }
+
+        [TestMethod]
         public void Activate_RollsBackPartialCopyWhenTombstoneInsertFails()
         {
             var importer = new SyncBootstrapStagingImporter(_connectionString);
