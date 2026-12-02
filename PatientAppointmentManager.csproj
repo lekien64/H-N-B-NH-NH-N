@@ -11,6 +11,12 @@
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="tests\**\*.cs" />
+    <None Remove="tests\**\*" />
+    <Compile Remove="tools\**\*.cs" />
+    <None Remove="tools\**\*" />
+  </ItemGroup>
+  <ItemGroup>
     <None Remove="SoHenBN.ico" />
     <Resource Include="SoHenBN.ico" />
   </ItemGroup>

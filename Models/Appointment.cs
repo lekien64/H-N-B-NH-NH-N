@@ -7,6 +7,12 @@ namespace PatientAppointmentManager.Models
     {
         public long Id { get; set; }
 
+        /// <summary>Stable GUID shared across client and server databases.</summary>
+        public string SyncId { get; set; }
+
+        /// <summary>Monotonically increasing revision for optimistic concurrency.</summary>
+        public long RowVersion { get; set; }
+
         public string PatientCode { get; set; }
 
         public string PatientName { get; set; }

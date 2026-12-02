@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - feature/v0.2-cefsharp-browser
+      - feature/lan-sync-implementation
 
 jobs:
   build:
@@ -36,6 +37,54 @@ jobs:
             throw "MSBuild failed: $LASTEXITCODE"
           }
 
+      # Build a health-only HTTP host for isolated LAN connectivity testing.
+      - name: Build LAN HTTP smoke host
+        shell: pwsh
+        run: |
+          msbuild tools/LanHttpSmokeHost/LanHttpSmokeHost.csproj `
+            /restore `
+            /p:Configuration=Release `
+            /p:PlatformTarget=x64
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "LAN HTTP smoke host build failed: $LASTEXITCODE"
+          }
+
+      # Run isolated LAN sync processor tests with synthetic patient data
+      - name: Test LAN sync processor
+        shell: pwsh
+        run: |
+          dotnet test tests/PatientAppointmentManager.Tests/PatientAppointmentManager.Tests.csproj `
+            --configuration Release `
+            --logger "console;verbosity=normal"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "LAN sync tests failed: $LASTEXITCODE"
+          }
+
+      # Isolated SQLite process-crash recovery test using synthetic data only
+      - name: Build and run SQLite process-crash harness
+        shell: pwsh
+        run: |
+          msbuild tests/SqliteCrashHarness/SqliteCrashHarness.csproj `
+            /restore `
+            /p:Configuration=Release `
+            /p:PlatformTarget=x64
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "SQLite crash harness build failed: $LASTEXITCODE"
+          }
+
+          $harness = Join-Path $env:GITHUB_WORKSPACE "tests/SqliteCrashHarness/bin/Release/net48/SqliteCrashHarness.exe"
+          if (-not (Test-Path $harness)) {
+            throw "SQLite crash harness executable was not found."
+          }
+
+          & $harness
+          if ($LASTEXITCODE -ne 0) {
+            throw "SQLite process-crash harness failed: $LASTEXITCODE"
+          }
+
       # 4. Tìm và thu thập file ứng dụng
       - name: Locate and collect SoHenBN files
         shell: pwsh
@@ -48,7 +97,7 @@ jobs:
             -Recurse -File `
             -Include "PatientAppointmentManager.exe","SoHenBN.exe" |
             Where-Object {
-              $_.FullName -notmatch '[\\/](\.git|obj)[\\/]'
+              $_.FullName -notmatch '[\\/](\.git|obj|tools)[\\/]'
             } |
             Sort-Object {
               if ($_.FullName -match '[\\/]bin[\\/]') {
@@ -91,6 +140,49 @@ jobs:
           }
 
           Write-Host "Thu thập thành công: $($exe.Name)"
+
+          # Include the isolated HTTP smoke host as a separate test utility.
+          $smokeHost = Join-Path $root "tools/LanHttpSmokeHost/bin/Release/net48"
+          $smokeExePath = Join-Path $smokeHost "LanHttpSmokeHost.exe"
+          if (-not (Test-Path $smokeExePath)) {
+            Write-Host "Các file EXE tìm thấy trong tools/LanHttpSmokeHost:"
+            Get-ChildItem (Join-Path $root "tools/LanHttpSmokeHost") -Recurse -Filter "*.exe" |
+              Select-Object -ExpandProperty FullName
+            throw "LAN HTTP smoke host executable was not found at $smokeExePath"
+          }
+
+          $smokePublish = Join-Path $publish "LanHttpSmokeHost"
+          New-Item -ItemType Directory -Path $smokePublish -Force | Out-Null
+          Copy-Item -Path (Join-Path $smokeHost '*') -Destination $smokePublish -Recurse -Force
+
+          Write-Host "Đã đóng gói LAN HTTP smoke host riêng biệt."
+
+          Get-ChildItem $publish -Recurse -File |
+            Select-Object Name, Length |
+            Format-Table -AutoSize
+
+      # 5. Đóng gói kết quả Build
+      - name: Upload build files
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoHenBN-v0.6.0-WindowsClassic-Win64
+          path: publish/
+          if-no-files-found: error
+ } |
+            Select-Object -First 1
+
+          if (-not $smokeExe) {
+            Write-Host "Không tìm thấy LAN HTTP smoke host. Các EXE trong thư mục bin:"
+            Get-ChildItem $smokeBin -Recurse -Filter "*.exe" |
+              Select-Object -ExpandProperty FullName
+            throw "LAN HTTP smoke host executable was not found in the Release output."
+          }
+
+          $smokePublish = Join-Path $publish "LanHttpSmokeHost"
+          New-Item -ItemType Directory -Path $smokePublish -Force | Out-Null
+          Copy-Item -Path (Join-Path $smokeExe.DirectoryName '*') -Destination $smokePublish -Recurse -Force
+
+          Write-Host "Đã đóng gói LAN HTTP smoke host riêng biệt."
 
           Get-ChildItem $publish -Recurse -File |
             Select-Object Name, Length |
