@@ -126,6 +126,27 @@ namespace PatientAppointmentManager.LanSync
                 string healthPath = apiBase + "/health";
                 string appointmentsPath = apiBase + "/appointments";
 
+                // Isolated smoke-host mode exposes only the authenticated health endpoint.
+                // It must never read the live appointment database.
+                if (_options.HealthOnly)
+                {
+                    if (string.Equals(path, healthPath, StringComparison.OrdinalIgnoreCase)
+                        && context.Request.HttpMethod == "GET")
+                    {
+                        WriteJson(context.Response, 200, new
+                        {
+                            status = "ok",
+                            apiVersion = 1,
+                            serverTime = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
+                        });
+                    }
+                    else
+                    {
+                        WriteJson(context.Response, 404, new { error = "not_found" });
+                    }
+                    return;
+                }
+
                 string bootstrapPath = apiBase + "/sync/bootstrap";
                 if (string.Equals(path, bootstrapPath, StringComparison.OrdinalIgnoreCase)
                     && context.Request.HttpMethod == "GET")
