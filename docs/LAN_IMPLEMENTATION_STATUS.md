@@ -278,3 +278,12 @@ Các mục lịch sử phía trên mô tả ATTACH, super-journal, ép `journal_
 Kết quả CI #213 trên commit `736bb27`: build WPF thành công, 26/26 kiểm thử LAN đạt, artifact được upload. Các bài test WAL xác nhận giữ nguyên WAL và backup chứa marker đã commit. Bài retry xác nhận trạng thái live Ready có thể được đối chiếu để hoàn tất marker staging mà không chép trùng.
 
 **Chưa đạt hard-crash recovery:** chưa có bằng chứng tiến trình bị kill khi transaction live thực sự đang mở; chưa thử trên Windows 7/11; chưa thử power-loss. Không được coi test rollback exception hoặc test retry mô phỏng là thay thế cho các phép thử đó.
+
+
+## Kết quả kiểm thử bổ sung sau commit 736bb27
+
+- Commit `8fcd231`: CI #214 **SUCCESS**. Chủ yếu đồng bộ lại chú thích mã nguồn và tài liệu theo kiến trúc activation một database.
+- Commit `fafcdef`: CI #215 **SUCCESS**. Build WPF thành công; toàn bộ **27/27** kiểm thử LAN đạt; artifact Windows được tạo.
+- Kiểm thử mới `Activate_RejectsMismatchedExistingReadyStateWithoutOverwriting` xác nhận khi live database đã có trạng thái Ready nhưng snapshotId/watermark/checksum không khớp, activation phải từ chối; không chép appointments/tombstones và không sửa trạng thái Ready hiện hữu.
+
+**Cổng còn mở không đổi:** chưa có process-crash test C được chứng minh trên Windows 7/11, chưa có power-loss test D, chưa có quy trình restore UI/retention backup. Không bật API ghi, không tự khởi động worker, không nối applier/UI và không merge nhánh LAN.
