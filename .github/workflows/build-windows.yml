@@ -37,6 +37,19 @@ jobs:
             throw "MSBuild failed: $LASTEXITCODE"
           }
 
+      # Build a health-only HTTP host for isolated LAN connectivity testing.
+      - name: Build LAN HTTP smoke host
+        shell: pwsh
+        run: |
+          msbuild tools/LanHttpSmokeHost/LanHttpSmokeHost.csproj `
+            /restore `
+            /p:Configuration=Release `
+            /p:PlatformTarget=x64
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "LAN HTTP smoke host build failed: $LASTEXITCODE"
+          }
+
       # Run isolated LAN sync processor tests with synthetic patient data
       - name: Test LAN sync processor
         shell: pwsh
