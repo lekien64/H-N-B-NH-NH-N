@@ -83,10 +83,12 @@ namespace PatientAppointmentManager
                         File.ReadAllText(SettingsFilePath, Encoding.UTF8));
                     if (values != null && values.ContainsKey("PerformanceMode"))
                         CurrentPerformanceMode = values["PerformanceMode"];
-                    bool disableCloudBackup;
-                    DisableAutomaticCloudBackup = values != null &&
-                        values.TryGetValue("DisableAutomaticCloudBackup", out var disabledValue) &&
-                        bool.TryParse(disabledValue, out disableCloudBackup) && disableCloudBackup;
+                    DisableAutomaticCloudBackup = false;
+                    string disabledValue;
+                    if (values != null && values.TryGetValue("DisableAutomaticCloudBackup", out disabledValue))
+                    {
+                        bool.TryParse(disabledValue, out DisableAutomaticCloudBackup);
+                    }
                 }
             }
             catch { CurrentPerformanceMode = "low"; DisableAutomaticCloudBackup = false; }
