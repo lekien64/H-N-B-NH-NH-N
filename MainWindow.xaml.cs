@@ -1265,23 +1265,65 @@ namespace PatientAppointmentManager
     if (prefix.length >= 8 && n.indexOf(prefix) !== 0) return '';
     return v;
   }
+  function deepServiceStrings(root, shown) {
+    var found = [], seen = [];
+    function walk(obj, depth) {
+      if (obj == null || depth > 5) return;
+      if (typeof obj === 'string') {
+        var candidate = serviceCandidate(obj, shown);
+        if (candidate) found.push(candidate);
+        return;
+      }
+      if (typeof obj !== 'object' || seen.indexOf(obj) >= 0) return;
+      seen.push(obj);
+      var keys;
+      try { keys = Object.keys(obj).slice(0, 80); } catch(e) { return; }
+      for (var i=0;i<keys.length;i++) {
+        var key = keys[i];
+        if (/^(_owner|_store|return|child|sibling|stateNode|alternate|dependencies)$/i.test(key)) continue;
+        try { walk(obj[key], depth + 1); } catch(e) {}
+      }
+    }
+    walk(root, 0);
+    found.sort(function(a,b){ return b.length-a.length; });
+    return found.length ? found[0] : '';
+  }
   function getFullService(cell, shown) {
     if (!cell) return shown;
     var candidates = [];
-    // Đọc textContent của chính ô trước: innerText có thể bị CSS/ellipsis rút gọn.
-    try { var rawCellText = serviceCandidate(cell.textContent, shown); if (rawCellText) candidates.push(rawCellText); } catch(e) {}
+    // Thuộc tính title/aria-label/data-* có thể giữ nguyên nội dung trước khi CSS rút gọn.
     var nodes = [cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
     nodes.forEach(function(el) {
       ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a) {
-        try { var c = serviceCandidate(el.getAttribute(a), shown); if (c) candidates.push(c); } catch(e) {}
+        try { var v = serviceCandidate(el.getAttribute(a), shown); if (v) candidates.push(v); } catch(e) {}
       });
+      // React lưu dữ liệu gốc trong props/fiber dù textContent đã bị rút gọn.
+      try {
+        Object.keys(el).forEach(function(k) {
+          if (k.indexOf('__reactProps$') === 0) {
+            var v = deepServiceStrings(el[k], shown); if (v) candidates.push(v);
+          }
+          if (k.indexOf('__reactFiber$') === 0) {
+            var fiber = el[k], hops = 0;
+            while (fiber && hops++ < 8) {
+              var v1 = deepServiceStrings(fiber.memoizedProps, shown);
+              var v2 = deepServiceStrings(fiber.pendingProps, shown);
+              if (v1) candidates.push(v1); if (v2) candidates.push(v2);
+              fiber = fiber.return;
+            }
+          }
+        });
+      } catch(e) {}
     });
+    // Đọc Popover theo aria-describedby nếu phần tử đã tồn tại, không giả lập rê chuột.
     var serviceSpan = cell.querySelector('span[aria-describedby]');
     if (serviceSpan) {
       var describedId = serviceSpan.getAttribute('aria-describedby');
       var describedNode = describedId ? document.getElementById(describedId) : null;
       if (describedNode) {
-        var fullText = txt(describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
+        var popoverInner = describedNode.querySelector('.ant-popover-inner') ||
+                           (describedNode.classList && describedNode.classList.contains('ant-popover-inner') ? describedNode : null);
+        var fullText = txt(popoverInner || describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
         var c = serviceCandidate(fullText, shown); if (c) candidates.push(c);
       }
     }
@@ -1356,22 +1398,70 @@ namespace PatientAppointmentManager
   if(prefix.length>=8&&norm(v).indexOf(prefix)!==0)return '';
   return v;
  }
- function fullService(cell){
-  var shown=text(cell);if(!cell)return shown;
-  var candidates=[];
-  try{var raw=serviceCandidate(cell.textContent,shown);if(raw)candidates.push(raw);}catch(e){}
-  var nodes=[cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
-  nodes.forEach(function(el){
-   ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a){
-    try{var v=serviceCandidate(el.getAttribute(a),shown);if(v)candidates.push(v);}catch(e){}
+ function deepServiceStrings(root, shown) {
+   var found = [], seen = [];
+   function walk(obj, depth) {
+     if (obj == null || depth > 5) return;
+     if (typeof obj === 'string') {
+       var candidate = serviceCandidate(obj, shown);
+       if (candidate) found.push(candidate);
+       return;
+     }
+     if (typeof obj !== 'object' || seen.indexOf(obj) >= 0) return;
+     seen.push(obj);
+     var keys;
+     try { keys = Object.keys(obj).slice(0, 80); } catch(e) { return; }
+     for (var i=0;i<keys.length;i++) {
+       var key = keys[i];
+       if (/^(_owner|_store|return|child|sibling|stateNode|alternate|dependencies)$/i.test(key)) continue;
+       try { walk(obj[key], depth + 1); } catch(e) {}
+     }
+   }
+   walk(root, 0);
+   found.sort(function(a,b){ return b.length-a.length; });
+   return found.length ? found[0] : '';
+ }
+ function fullService(cell) {
+   if (!cell) return shown;
+   var candidates = [];
+   // Thuộc tính title/aria-label/data-* có thể giữ nguyên nội dung trước khi CSS rút gọn.
+   var nodes = [cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
+   nodes.forEach(function(el) {
+     ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a) {
+       try { var v = serviceCandidate(el.getAttribute(a), shown); if (v) candidates.push(v); } catch(e) {}
+     });
+     // React lưu dữ liệu gốc trong props/fiber dù textContent đã bị rút gọn.
+     try {
+       Object.keys(el).forEach(function(k) {
+         if (k.indexOf('__reactProps$') === 0) {
+           var v = deepServiceStrings(el[k], shown); if (v) candidates.push(v);
+         }
+         if (k.indexOf('__reactFiber$') === 0) {
+           var fiber = el[k], hops = 0;
+           while (fiber && hops++ < 8) {
+             var v1 = deepServiceStrings(fiber.memoizedProps, shown);
+             var v2 = deepServiceStrings(fiber.pendingProps, shown);
+             if (v1) candidates.push(v1); if (v2) candidates.push(v2);
+             fiber = fiber.return;
+           }
+         }
+       });
+     } catch(e) {}
    });
-  });
-  var span=cell.querySelector('span[aria-describedby]');
-  if(span){var id=span.getAttribute('aria-describedby'),node=id?document.getElementById(id):null;
-   if(node){var v=serviceCandidate(text(node).replace(/^Tên dịch vụ\s*/i,''),shown);if(v)candidates.push(v);}
-  }
-  candidates.sort(function(a,b){return b.length-a.length;});
-  return candidates.length?candidates[0]:shown;
+   // Đọc Popover theo aria-describedby nếu phần tử đã tồn tại, không giả lập rê chuột.
+   var serviceSpan = cell.querySelector('span[aria-describedby]');
+   if (serviceSpan) {
+     var describedId = serviceSpan.getAttribute('aria-describedby');
+     var describedNode = describedId ? document.getElementById(describedId) : null;
+     if (describedNode) {
+       var popoverInner = describedNode.querySelector('.ant-popover-inner') ||
+                          (describedNode.classList && describedNode.classList.contains('ant-popover-inner') ? describedNode : null);
+       var fullText = txt(popoverInner || describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
+       var c = serviceCandidate(fullText, shown); if (c) candidates.push(c);
+     }
+   }
+   candidates.sort(function(a,b){ return b.length-a.length; });
+   return candidates.length ? candidates[0] : shown;
  }
  var result=[], seen={};
  function add(patient,receipt,name,dept,service,age){
