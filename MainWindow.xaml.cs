@@ -83,13 +83,19 @@ namespace PatientAppointmentManager
                         File.ReadAllText(SettingsFilePath, Encoding.UTF8));
                     if (values != null && values.ContainsKey("PerformanceMode"))
                         CurrentPerformanceMode = values["PerformanceMode"];
+                    bool disableCloudBackup;
+                    DisableAutomaticCloudBackup = values != null &&
+                        values.TryGetValue("DisableAutomaticCloudBackup", out var disabledValue) &&
+                        bool.TryParse(disabledValue, out disableCloudBackup) && disableCloudBackup;
                 }
             }
-            catch { CurrentPerformanceMode = "low"; }
+            catch { CurrentPerformanceMode = "low"; DisableAutomaticCloudBackup = false; }
 
             if (CurrentPerformanceMode != "low") CurrentPerformanceMode = "high";
             if (PerformanceModeBox != null)
                 PerformanceModeBox.SelectedIndex = CurrentPerformanceMode == "low" ? 1 : 0;
+            if (DisableAutomaticCloudBackupCheckBox != null)
+                DisableAutomaticCloudBackupCheckBox.IsChecked = DisableAutomaticCloudBackup;
 
             ApplyPerformanceMode(CurrentPerformanceMode);
         }
@@ -334,6 +340,26 @@ namespace PatientAppointmentManager
             }
         }
 
+        private bool DisableAutomaticCloudBackup;
+        private void DisableAutomaticCloudBackup_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                DisableAutomaticCloudBackup = DisableAutomaticCloudBackupCheckBox.IsChecked == true;
+                var values = ReadAppSettings();
+                values["DisableAutomaticCloudBackup"] = DisableAutomaticCloudBackup.ToString();
+                WriteAppSettings(values);
+                GoogleDriveStatusText.Text = DisableAutomaticCloudBackup
+                    ? "Đã tắt sao lưu Google Drive tự động trên máy này. Sao lưu thủ công vẫn dùng được."
+                    : "Đã bật lại sao lưu Google Drive tự động lúc 16:30.";
+            }
+            catch (Exception ex)
+            {
+                DisableAutomaticCloudBackupCheckBox.IsChecked = !DisableAutomaticCloudBackup;
+                ShowAppMessage("Không thể lưu tùy chọn sao lưu tự động: " + ex.Message);
+            }
+        }
+
         private DispatcherTimer cloudBackupTimer;
         private GoogleDriveBackupService cloudDrive;
         private bool cloudBackupBusy;
@@ -365,7 +391,7 @@ namespace PatientAppointmentManager
             cloudBackupTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
             cloudBackupTimer.Tick += async (s, e) =>
             {
-                if (cloudBackupBusy || cloudDrive == null || DateTime.Now.TimeOfDay < new TimeSpan(16, 30, 0)) return;
+                if (DisableAutomaticCloudBackup || cloudBackupBusy || cloudDrive == null || DateTime.Now.TimeOfDay < new TimeSpan(16, 30, 0)) return;
                 string today = DateTime.Today.ToString("yyyy-MM-dd");
                 var settings = ReadAppSettings();
                 if (settings.ContainsKey("LastCloudBackupDate") && settings["LastCloudBackupDate"] == today) return;
