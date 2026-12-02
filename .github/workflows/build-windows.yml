@@ -49,6 +49,29 @@ jobs:
             throw "LAN sync tests failed: $LASTEXITCODE"
           }
 
+      # Isolated SQLite process-crash recovery test using synthetic data only
+      - name: Build and run SQLite process-crash harness
+        shell: pwsh
+        run: |
+          msbuild tests/SqliteCrashHarness/SqliteCrashHarness.csproj `
+            /restore `
+            /p:Configuration=Release `
+            /p:PlatformTarget=x64
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "SQLite crash harness build failed: $LASTEXITCODE"
+          }
+
+          $harness = Join-Path $env:GITHUB_WORKSPACE "tests/SqliteCrashHarness/bin/Release/net48/SqliteCrashHarness.exe"
+          if (-not (Test-Path $harness)) {
+            throw "SQLite crash harness executable was not found."
+          }
+
+          & $harness
+          if ($LASTEXITCODE -ne 0) {
+            throw "SQLite process-crash harness failed: $LASTEXITCODE"
+          }
+
       # 4. Tìm và thu thập file ứng dụng
       - name: Locate and collect SoHenBN files
         shell: pwsh

@@ -27,6 +27,17 @@ CI hiện đạt A và B. C và D chưa được thực hiện. Không dùng k�
 6. Ghi nhận đường dẫn live DB, staging DB, backup dự kiến và tất cả sidecar liên quan: `-journal`, `-wal`, `-shm`.
 7. Đảm bảo thư mục chứa database và backup chỉ cho tài khoản thử nghiệm truy cập. Backup có thể chứa toàn bộ dữ liệu, vì vậy không đưa ra thư mục chia sẻ hoặc cloud.
 
+## Harness process-crash SQLite độc lập
+
+Đã bổ sung `tests/SqliteCrashHarness` để kiểm tra riêng cơ chế SQLite recovery trên runner Windows:
+- Tiến trình con mở transaction, ghi một marker chưa commit rồi mới phát tín hiệu kèm PID.
+- Tiến trình con giữ transaction mở và không commit/rollback.
+- Tiến trình cha xác minh PID và tiến trình còn sống, sau đó terminate tiến trình con.
+- Kết nối mới kiểm tra `PRAGMA integrity_check`, marker đã commit còn nguyên và marker chưa commit không xuất hiện.
+- Chạy riêng cho journal mode DELETE và WAL.
+
+Harness này cung cấp bằng chứng process-crash ở cấp SQLite trên OS/SQLite version của runner. Nó KHÔNG chứng minh `SyncBootstrapStagingImporter.Activate` đã bị ngắt giữa live transaction; kiểm thử C của importer vẫn chưa đạt cho đến khi có quan sát trực tiếp transaction của chính Activate. Harness cũng không kiểm thử power-loss hoặc Windows 7. Chi tiết cách chạy nằm trong `docs/SQLITE_PROCESS_CRASH_HARNESS.md`.
+
 ## Kiểm thử C: process crash
 
 Chỉ công nhận lượt thử nếu có bằng chứng tiến trình bị kết thúc khi transaction activation còn đang mở, không phải trước transaction hoặc sau khi commit xong.
