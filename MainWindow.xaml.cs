@@ -1268,6 +1268,8 @@ namespace PatientAppointmentManager
   function getFullService(cell, shown) {
     if (!cell) return shown;
     var candidates = [];
+    // Đọc textContent của chính ô trước: innerText có thể bị CSS/ellipsis rút gọn.
+    try { var rawCellText = serviceCandidate(cell.textContent, shown); if (rawCellText) candidates.push(rawCellText); } catch(e) {}
     var nodes = [cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
     nodes.forEach(function(el) {
       ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a) {
@@ -1348,6 +1350,29 @@ namespace PatientAppointmentManager
  function clean(v){return (v||'').replace(/\s+/g,' ').trim();}
  function norm(v){var x=clean(v).toLowerCase();try{x=x.normalize('NFD').replace(/[\u0300-\u036f]/g,'');}catch(e){}return x.replace(/đ/g,'d');}
  function text(el){return clean(el?(el.innerText||el.textContent||''):'');}
+ function serviceCandidate(value, shown){
+  var v=clean(value);if(!v||v.length<=shown.length||v.length>1200)return '';
+  var prefix=norm(shown).replace(/[.…]+$/g,'').trim();
+  if(prefix.length>=8&&norm(v).indexOf(prefix)!==0)return '';
+  return v;
+ }
+ function fullService(cell){
+  var shown=text(cell);if(!cell)return shown;
+  var candidates=[];
+  try{var raw=serviceCandidate(cell.textContent,shown);if(raw)candidates.push(raw);}catch(e){}
+  var nodes=[cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
+  nodes.forEach(function(el){
+   ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a){
+    try{var v=serviceCandidate(el.getAttribute(a),shown);if(v)candidates.push(v);}catch(e){}
+   });
+  });
+  var span=cell.querySelector('span[aria-describedby]');
+  if(span){var id=span.getAttribute('aria-describedby'),node=id?document.getElementById(id):null;
+   if(node){var v=serviceCandidate(text(node).replace(/^Tên dịch vụ\\s*/i,''),shown);if(v)candidates.push(v);}
+  }
+  candidates.sort(function(a,b){return b.length-a.length;});
+  return candidates.length?candidates[0]:shown;
+ }
  var result=[], seen={};
  function add(patient,receipt,name,dept,service,age){
   patient=clean(patient);receipt=clean(receipt);
@@ -1361,7 +1386,7 @@ namespace PatientAppointmentManager
   Array.prototype.slice.call(table.querySelectorAll('tr')).forEach(function(tr){
    var c=Array.prototype.slice.call(tr.querySelectorAll('td'));if(c.length<13)return;
    function at(i){return text(c[i]);}
-   add(at(3),at(1),at(4),at(6),at(8),at(5));
+   add(at(3),at(1),at(4),at(6),fullService(c[8]),at(5));
   });
  });
  // Các bảng kết quả tìm bệnh nhân: dò theo tiêu đề thay vì phụ thuộc thứ tự cột.
@@ -1384,7 +1409,7 @@ namespace PatientAppointmentManager
   if(!trs.length)trs=Array.prototype.slice.call(table.querySelectorAll('tr')).slice(1);
   trs.forEach(function(tr){var c=Array.prototype.slice.call(tr.querySelectorAll('td'));if(!c.length)return;
    function at(i){return i>=0&&i<c.length?text(c[i]):'';}
-   add(at(pi),at(ri),at(ni),at(di),at(si),at(ai));
+   add(at(pi),at(ri),at(ni),at(di),si>=0?fullService(c[si]):'',at(ai));
   });
  });
  return JSON.stringify(result);
