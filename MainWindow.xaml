@@ -384,6 +384,8 @@
          <Button Content="Sao lưu Drive ngay" Width="150" Height="36" Margin="0,0,8,8" Click="CloudBackupNow_Click"/>
          <Button Content="Khôi phục từ Drive" Width="165" Height="36" Margin="0,0,8,8" Click="RestoreFromGoogleDrive_Click"/>
         </WrapPanel>
+        <CheckBox x:Name="DisableAutomaticCloudBackupCheckBox" Content="Tắt sao lưu Google Drive tự động trên máy này" Margin="0,6,0,6" FontWeight="SemiBold" Click="DisableAutomaticCloudBackup_Click"/>
+        <TextBlock Text="Chỉ tắt lịch tải bản sao lưu tự động lúc 16:30 trên máy này. Sao lưu Drive thủ công, khôi phục từ Drive và sao lưu cục bộ vẫn hoạt động." Foreground="#637780" TextWrapping="Wrap" Margin="20,0,0,8"/>
         <TextBlock x:Name="GoogleDriveStatusText" Text="Chưa kết nối Google Drive." Foreground="#637780" TextWrapping="Wrap" Margin="0,4,0,6"/>
         <TextBlock Text="Khôi phục sẽ tải bản sao lưu đã chọn, kiểm tra tính toàn vẹn SQLite và tự sao lưu dữ liệu hiện tại trước khi thay thế." Foreground="#637780" TextWrapping="Wrap" Margin="0,0,0,6"/>
         <TextBlock Text="Lịch tự động: 16:30 mỗi ngày khi phần mềm đang chạy. Chỉ tải lên khi cơ sở dữ liệu thay đổi. Lưu tối đa 30 bản ngày, 12 bản tuần và 12 bản tháng." Foreground="#637780" TextWrapping="Wrap"/>
