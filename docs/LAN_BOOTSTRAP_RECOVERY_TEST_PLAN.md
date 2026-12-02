@@ -104,3 +104,10 @@ Kiểm thử WAL mới xác nhận WAL được giữ nguyên và marker đã co
 ## Lưu ý về thiết kế hiện hành
 
 Phần mô tả activation hiện hành ở cuối tài liệu là nguồn chuẩn. Những mô tả cũ về ATTACH, super-journal hoặc ép chuyển live database sang DELETE chỉ là lịch sử và không còn áp dụng sau commit `736bb27`. Mã hiện tại dùng một transaction duy nhất trên live database, không thay đổi WAL; staging marker được cập nhật sau live commit và hoàn tất bằng retry idempotent khi live Ready khớp snapshot.
+
+
+## Bằng chứng hiện có và giới hạn quan sát
+
+CI #215 đã chạy 27/27 test thành công trên Windows Server 2022 runner. CI #216 cũng thành công sau cập nhật tài liệu. Đây là bằng chứng cho build và unit/integration tests trên runner, không phải process-crash test C trên Windows 7 hoặc Windows 11.
+
+Không dùng việc thấy file `-wal` hoặc `-journal` xuất hiện đơn lẻ làm bằng chứng transaction đang mở: sidecar có thể tồn tại ngoài khoảng thời gian transaction đang ghi. Một lượt C hợp lệ phải ghi được thời điểm bắt đầu transaction từ tiến trình con, xác nhận tiến trình còn sống và transaction chưa commit, sau đó mới terminate tiến trình và kiểm tra trạng thái sau recovery. Nếu không quan sát chắc chắn được trạng thái này mà không thêm hook vào production, đánh dấu INVALID và giữ cổng đóng.

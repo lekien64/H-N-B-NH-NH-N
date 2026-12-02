@@ -287,3 +287,10 @@ Kết quả CI #213 trên commit `736bb27`: build WPF thành công, 26/26 kiểm
 - Kiểm thử mới `Activate_RejectsMismatchedExistingReadyStateWithoutOverwriting` xác nhận khi live database đã có trạng thái Ready nhưng snapshotId/watermark/checksum không khớp, activation phải từ chối; không chép appointments/tombstones và không sửa trạng thái Ready hiện hữu.
 
 **Cổng còn mở không đổi:** chưa có process-crash test C được chứng minh trên Windows 7/11, chưa có power-loss test D, chưa có quy trình restore UI/retention backup. Không bật API ghi, không tự khởi động worker, không nối applier/UI và không merge nhánh LAN.
+
+
+## Ghi chú dọn tài liệu lịch sử
+
+Các đoạn lịch sử "Cập nhật phục hồi bootstrap sau CI #202", "Bổ sung kiểm thử nội dung backup khi database đang ở WAL mode" và các ghi chú trước commit `736bb27` có nhắc transaction ATTACH, super-journal hoặc ép journal_mode=DELETE. Đây là mô tả lịch sử của thiết kế đã bị thay thế, không phải yêu cầu hoặc hành vi hiện tại. Thiết kế hiện tại duy nhất là transaction trên live database, giữ nguyên journal mode, như mục "Cập nhật thiết kế kích hoạt bootstrap: transaction một database".
+
+Kết quả CI #216 trên commit `ff93d27`: **SUCCESS**. CI #215 xác nhận 27/27 bài kiểm thử LAN đạt; CI #216 xác nhận commit cập nhật tài liệu được build thành công. Chưa có test C process-crash hợp lệ và chưa có test D power-loss.

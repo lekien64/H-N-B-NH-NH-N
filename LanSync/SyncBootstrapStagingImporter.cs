@@ -22,9 +22,10 @@ namespace PatientAppointmentManager.LanSync
 
     /// <summary>
     /// Validates a complete bootstrap response and stores it in dedicated staging tables.
-    /// It never changes Appointments, SyncTombstones, Outbox or SyncPullState.
-    /// A separate activation procedure must be designed and approved before this data is
-    /// copied into the live database.
+    /// Import never changes live appointments, tombstones, Outbox or pull cursor.
+    /// Activate separately verifies the staged checksum, then commits appointments,
+    /// tombstones, cursor and Ready state in one transaction on the live database.
+    /// The staging Activated marker is written after the live commit and is retryable.
     /// </summary>
     public sealed class SyncBootstrapStagingImporter
     {
