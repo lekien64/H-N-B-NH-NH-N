@@ -217,6 +217,14 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
                 // The backup above captures the original committed WAL-mode database.
                 EnsureWalCheckpointCompleted(connection);
                 connection.Close();
+
+                // System.Data.SQLite pooling can retain an idle WAL-mode handle after
+                // Close(). Such pooled handles may prevent SQLite from switching the
+                // database back to rollback journaling. Clear idle pooled handles before
+                // reopening this activation connection. Active connections are not
+                // forcibly terminated; SQLite will still reject the transition safely.
+                SQLiteConnection.ClearAllPools();
+
                 connection.Open();
                 SetJournalMode(connection, "main", "DELETE");
                 SetSynchronousFull(connection, "main");
