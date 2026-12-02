@@ -15,7 +15,7 @@ namespace PatientAppointmentManager.LanSync
 {
     /// <summary>
     /// First-stage LAN API host for the central machine.
-    /// HTTPS listener only. No database file is exposed over SMB.
+    /// HTTP listener for isolated LAN testing only. No database file is exposed over SMB.
     /// Mutating routes are intentionally not enabled until row-versioning,
     /// idempotency and role enforcement are implemented and tested.
     /// </summary>
@@ -35,10 +35,10 @@ namespace PatientAppointmentManager.LanSync
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             if (!options.IsValid())
-                throw new ArgumentException("Cấu hình LAN không hợp lệ. Máy chủ bắt buộc dùng HTTPS, token và vai trò hợp lệ.", nameof(options));
+                throw new ArgumentException("Cấu hình LAN không hợp lệ. Máy chủ cần HTTP prefix, token và vai trò hợp lệ.", nameof(options));
 
             _options = options;
-            _listener.Prefixes.Add(options.HttpsPrefix);
+            _listener.Prefixes.Add(options.HttpPrefix);
             _json.MaxJsonLength = 16 * 1024 * 1024;
             _json.RecursionLimit = 32;
         }
@@ -47,18 +47,18 @@ namespace PatientAppointmentManager.LanSync
         /// Per-client authentication mode. All registered clients have equal read permissions.
         /// Write endpoints remain disabled until atomic server-side operation processing is complete.
         /// </summary>
-        public LanApiServer(string httpsPrefix, SyncClientRegistry clientRegistry, bool enableWriteApi = false)
+        public LanApiServer(string httpPrefix, SyncClientRegistry clientRegistry, bool enableWriteApi = false)
         {
             Uri uri;
-            if (string.IsNullOrWhiteSpace(httpsPrefix)
-                || !Uri.TryCreate(httpsPrefix, UriKind.Absolute, out uri)
-                || uri.Scheme != Uri.UriSchemeHttps
+            if (string.IsNullOrWhiteSpace(httpPrefix)
+                || !Uri.TryCreate(httpPrefix, UriKind.Absolute, out uri)
+                || uri.Scheme != Uri.UriSchemeHttp
                 || uri.IsLoopback
-                || !httpsPrefix.EndsWith("/", StringComparison.Ordinal))
-                throw new ArgumentException("Máy chủ LAN bắt buộc dùng HTTPS prefix hợp lệ.", nameof(httpsPrefix));
+                || !httpPrefix.EndsWith("/", StringComparison.Ordinal))
+                throw new ArgumentException("Máy chủ LAN cần HTTP prefix hợp lệ.", nameof(httpsPrefix));
             if (clientRegistry == null) throw new ArgumentNullException(nameof(clientRegistry));
 
-            _options = new LanServerOptions { HttpsPrefix = httpsPrefix };
+            _options = new LanServerOptions { HttpPrefix = httpPrefix };
             _clientRegistry = clientRegistry;
             _writeApiEnabled = enableWriteApi;
             if (_writeApiEnabled)
@@ -71,7 +71,7 @@ namespace PatientAppointmentManager.LanSync
                 _operationProcessor = new SyncOperationProcessor(
                     "Data Source=" + databasePath + ";Version=3;");
             }
-            _listener.Prefixes.Add(httpsPrefix);
+            _listener.Prefixes.Add(httpPrefix);
             // Bootstrap responses are capped at 12 MiB; allow serializer headroom for that cap.
             _json.MaxJsonLength = 16 * 1024 * 1024;
             _json.RecursionLimit = 32;
