@@ -1499,7 +1499,7 @@ namespace PatientAppointmentManager
   if(!trs.length)trs=Array.prototype.slice.call(table.querySelectorAll('tr')).slice(1);
   trs.forEach(function(tr){var c=Array.prototype.slice.call(tr.querySelectorAll('td'));if(!c.length)return;
    function at(i){return i>=0&&i<c.length?text(c[i]):'';}
-   add(at(pi),at(ri),at(ni),at(di),si>=0?fullService(c[si],at(si)):',at(ai));
+   add(at(pi),at(ri),at(ni),at(di),si>=0?fullService(c[si],at(si)):'',at(ai));
   });
  });
  return JSON.stringify(result);
