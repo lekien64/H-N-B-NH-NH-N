@@ -122,3 +122,14 @@ Phần mô tả activation hiện hành ở cuối tài liệu là nguồn chu�
 CI #215 đã chạy 27/27 test thành công trên Windows Server 2022 runner. CI #216 cũng thành công sau cập nhật tài liệu. Đây là bằng chứng cho build và unit/integration tests trên runner, không phải process-crash test C trên Windows 7 hoặc Windows 11.
 
 Không dùng việc thấy file `-wal` hoặc `-journal` xuất hiện đơn lẻ làm bằng chứng transaction đang mở: sidecar có thể tồn tại ngoài khoảng thời gian transaction đang ghi. Một lượt C hợp lệ phải ghi được thời điểm bắt đầu transaction từ tiến trình con, xác nhận tiến trình còn sống và transaction chưa commit, sau đó mới terminate tiến trình và kiểm tra trạng thái sau recovery. Nếu không quan sát chắc chắn được trạng thái này mà không thêm hook vào production, đánh dấu INVALID và giữ cổng đóng.
+
+
+## Kết quả harness process-crash SQLite độc lập trên CI #237
+
+Commit `70eb1c5` thêm `tests/SqliteCrashHarness` và chạy trên Windows Server 2022 runner. Harness tạo database giả trong thư mục tạm, không sử dụng dữ liệu ứng dụng. Tiến trình con chỉ phát tín hiệu kèm PID sau khi transaction đã thực hiện INSERT chưa commit; tiến trình cha xác nhận PID và tiến trình còn sống rồi terminate child. Kết nối mới kiểm tra integrity và khả năng rollback.
+
+Log CI ghi nhận PASS cho cả DELETE và WAL:
+- DELETE: marker committed còn nguyên, marker uncommitted bị loại bỏ, integrity_check thành công.
+- WAL: marker committed còn nguyên, marker uncommitted bị loại bỏ, integrity_check thành công.
+
+**Phân loại:** đây là kiểm thử process-crash của SQLite engine, KHÔNG phải kiểm thử C của `SyncBootstrapStagingImporter.Activate()`. Không chứng minh power-loss recovery và không chứng minh tương thích Windows 7/11 thực tế. C của importer vẫn chưa đạt; D vẫn chưa thực hiện. Không thay đổi cổng an toàn rollout.

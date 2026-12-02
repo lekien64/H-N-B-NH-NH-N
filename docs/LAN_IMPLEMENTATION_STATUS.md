@@ -294,3 +294,17 @@ Kết quả CI #213 trên commit `736bb27`: build WPF thành công, 26/26 kiểm
 Các đoạn lịch sử "Cập nhật phục hồi bootstrap sau CI #202", "Bổ sung kiểm thử nội dung backup khi database đang ở WAL mode" và các ghi chú trước commit `736bb27` có nhắc transaction ATTACH, super-journal hoặc ép journal_mode=DELETE. Đây là mô tả lịch sử của thiết kế đã bị thay thế, không phải yêu cầu hoặc hành vi hiện tại. Thiết kế hiện tại duy nhất là transaction trên live database, giữ nguyên journal mode, như mục "Cập nhật thiết kế kích hoạt bootstrap: transaction một database".
 
 Kết quả CI #216 trên commit `ff93d27`: **SUCCESS**. CI #215 xác nhận 27/27 bài kiểm thử LAN đạt; CI #216 xác nhận commit cập nhật tài liệu được build thành công. Chưa có test C process-crash hợp lệ và chưa có test D power-loss.
+
+
+## Kết quả SQLite process-crash harness độc lập: CI #237
+
+Commit `70eb1c5` bổ sung harness chạy bằng tiến trình con trên Windows CI. Harness xác nhận tiến trình con đã mở transaction SQLite, thực hiện INSERT chưa commit, phát tín hiệu kèm PID rồi giữ transaction mở; tiến trình cha xác minh tiến trình còn sống và kết thúc nó. Kết nối mới sau đó chạy `PRAGMA integrity_check`, xác nhận marker đã commit còn nguyên và marker chưa commit không tồn tại.
+
+Log CI #237 ghi nhận:
+- `PASS: DELETE mode recovered after killing PID recorded by the child.`
+- `PASS: WAL mode recovered after killing PID recorded by the child.`
+- `PASS: process-crash recovery verified for DELETE and WAL modes.`
+
+Build WPF, kiểm thử LAN Sync Processor và upload artifact đều thành công trong CI #237.
+
+**Phạm vi bằng chứng:** đây là process-crash recovery của SQLite độc lập, trên Windows Server 2022 runner và phiên bản System.Data.SQLite của harness. Không phải kiểm thử kill process trong chính transaction của `SyncBootstrapStagingImporter.Activate()`; không phải power-loss test; chưa có bằng chứng chạy trên Windows 7 hoặc Windows 11 thực tế. Cổng hard-crash importer C và power-loss D vẫn mở. Các điều kiện rollout an toàn tiếp tục giữ nguyên.
