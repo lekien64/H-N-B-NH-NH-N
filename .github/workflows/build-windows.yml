@@ -142,14 +142,36 @@ jobs:
           Write-Host "Thu thập thành công: $($exe.Name)"
 
           # Include the isolated HTTP smoke host as a separate test utility.
-          $smokeHost = Join-Path $root "tools/LanHttpSmokeHost/bin/Release"
-          if (-not (Test-Path (Join-Path $smokeHost "LanHttpSmokeHost.exe"))) {
-            throw "LAN HTTP smoke host executable was not found."
+          $smokeBin = Join-Path $root "tools/LanHttpSmokeHost/bin"
+          $smokeExe = Get-ChildItem -Path $smokeBin -Recurse -File -Filter "LanHttpSmokeHost.exe" |
+            Where-Object { $_.FullName -match '[\\/]Release[\\/]net48[\\/]LanHttpSmokeHost\.exe
+
+          Write-Host "Đã đóng gói LAN HTTP smoke host riêng biệt."
+
+          Get-ChildItem $publish -Recurse -File |
+            Select-Object Name, Length |
+            Format-Table -AutoSize
+
+      # 5. Đóng gói kết quả Build
+      - name: Upload build files
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoHenBN-v0.6.0-WindowsClassic-Win64
+          path: publish/
+          if-no-files-found: error
+ } |
+            Select-Object -First 1
+
+          if (-not $smokeExe) {
+            Write-Host "Không tìm thấy LAN HTTP smoke host. Các EXE trong thư mục bin:"
+            Get-ChildItem $smokeBin -Recurse -Filter "*.exe" |
+              Select-Object -ExpandProperty FullName
+            throw "LAN HTTP smoke host executable was not found in the Release output."
           }
 
           $smokePublish = Join-Path $publish "LanHttpSmokeHost"
           New-Item -ItemType Directory -Path $smokePublish -Force | Out-Null
-          Copy-Item -Path (Join-Path $smokeHost '*') -Destination $smokePublish -Recurse -Force
+          Copy-Item -Path (Join-Path $smokeExe.DirectoryName '*') -Destination $smokePublish -Recurse -Force
 
           Write-Host "Đã đóng gói LAN HTTP smoke host riêng biệt."
 
