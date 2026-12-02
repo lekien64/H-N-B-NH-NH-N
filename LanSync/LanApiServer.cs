@@ -55,7 +55,7 @@ namespace PatientAppointmentManager.LanSync
                 || uri.Scheme != Uri.UriSchemeHttp
                 || uri.IsLoopback
                 || !httpPrefix.EndsWith("/", StringComparison.Ordinal))
-                throw new ArgumentException("Máy chủ LAN cần HTTP prefix hợp lệ.", nameof(httpsPrefix));
+                throw new ArgumentException("Máy chủ LAN cần HTTP prefix hợp lệ.", nameof(httpPrefix));
             if (clientRegistry == null) throw new ArgumentNullException(nameof(clientRegistry));
 
             _options = new LanServerOptions { HttpPrefix = httpPrefix };
@@ -122,7 +122,7 @@ namespace PatientAppointmentManager.LanSync
                 }
 
                 string path = (context.Request.Url.AbsolutePath ?? "").TrimEnd('/');
-                string apiBase = new Uri(_options.HttpsPrefix).AbsolutePath.TrimEnd('/');
+                string apiBase = new Uri(_options.HttpPrefix).AbsolutePath.TrimEnd('/');
                 string healthPath = apiBase + "/health";
                 string appointmentsPath = apiBase + "/appointments";
 
