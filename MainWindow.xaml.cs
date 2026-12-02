@@ -1294,21 +1294,65 @@ namespace PatientAppointmentManager
     if (prefix.length >= 8 && n.indexOf(prefix) !== 0) return '';
     return v;
   }
+  function deepServiceStrings(root, shown) {
+    var found = [], seen = [];
+    function walk(obj, depth) {
+      if (obj == null || depth > 5) return;
+      if (typeof obj === 'string') {
+        var candidate = serviceCandidate(obj, shown);
+        if (candidate) found.push(candidate);
+        return;
+      }
+      if (typeof obj !== 'object' || seen.indexOf(obj) >= 0) return;
+      seen.push(obj);
+      var keys;
+      try { keys = Object.keys(obj).slice(0, 80); } catch(e) { return; }
+      for (var i=0;i<keys.length;i++) {
+        var key = keys[i];
+        if (/^(_owner|_store|return|child|sibling|stateNode|alternate|dependencies)$/i.test(key)) continue;
+        try { walk(obj[key], depth + 1); } catch(e) {}
+      }
+    }
+    walk(root, 0);
+    found.sort(function(a,b){ return b.length-a.length; });
+    return found.length ? found[0] : '';
+  }
   function getFullService(cell, shown) {
     if (!cell) return shown;
     var candidates = [];
+    // Thuộc tính title/aria-label/data-* có thể giữ nguyên nội dung trước khi CSS rút gọn.
     var nodes = [cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
     nodes.forEach(function(el) {
       ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a) {
-        try { var c = serviceCandidate(el.getAttribute(a), shown); if (c) candidates.push(c); } catch(e) {}
+        try { var v = serviceCandidate(el.getAttribute(a), shown); if (v) candidates.push(v); } catch(e) {}
       });
+      // React lưu dữ liệu gốc trong props/fiber dù textContent đã bị rút gọn.
+      try {
+        Object.keys(el).forEach(function(k) {
+          if (k.indexOf('__reactProps$') === 0) {
+            var v = deepServiceStrings(el[k], shown); if (v) candidates.push(v);
+          }
+          if (k.indexOf('__reactFiber$') === 0) {
+            var fiber = el[k], hops = 0;
+            while (fiber && hops++ < 8) {
+              var v1 = deepServiceStrings(fiber.memoizedProps, shown);
+              var v2 = deepServiceStrings(fiber.pendingProps, shown);
+              if (v1) candidates.push(v1); if (v2) candidates.push(v2);
+              fiber = fiber.return;
+            }
+          }
+        });
+      } catch(e) {}
     });
+    // Đọc Popover theo aria-describedby nếu phần tử đã tồn tại, không giả lập rê chuột.
     var serviceSpan = cell.querySelector('span[aria-describedby]');
     if (serviceSpan) {
       var describedId = serviceSpan.getAttribute('aria-describedby');
       var describedNode = describedId ? document.getElementById(describedId) : null;
       if (describedNode) {
-        var fullText = txt(describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
+        var popoverInner = describedNode.querySelector('.ant-popover-inner') ||
+                           (describedNode.classList && describedNode.classList.contains('ant-popover-inner') ? describedNode : null);
+        var fullText = txt(popoverInner || describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
         var c = serviceCandidate(fullText, shown); if (c) candidates.push(c);
       }
     }
@@ -1377,6 +1421,77 @@ namespace PatientAppointmentManager
  function clean(v){return (v||'').replace(/\s+/g,' ').trim();}
  function norm(v){var x=clean(v).toLowerCase();try{x=x.normalize('NFD').replace(/[\u0300-\u036f]/g,'');}catch(e){}return x.replace(/đ/g,'d');}
  function text(el){return clean(el?(el.innerText||el.textContent||''):'');}
+ function serviceCandidate(value, shown){
+  var v=clean(value);if(!v||v.length<=shown.length||v.length>1200)return '';
+  var prefix=norm(shown).replace(/[.…]+$/g,'').trim();
+  if(prefix.length>=8&&norm(v).indexOf(prefix)!==0)return '';
+  return v;
+ }
+ function deepServiceStrings(root, shown) {
+   var found = [], seen = [];
+   function walk(obj, depth) {
+     if (obj == null || depth > 5) return;
+     if (typeof obj === 'string') {
+       var candidate = serviceCandidate(obj, shown);
+       if (candidate) found.push(candidate);
+       return;
+     }
+     if (typeof obj !== 'object' || seen.indexOf(obj) >= 0) return;
+     seen.push(obj);
+     var keys;
+     try { keys = Object.keys(obj).slice(0, 80); } catch(e) { return; }
+     for (var i=0;i<keys.length;i++) {
+       var key = keys[i];
+       if (/^(_owner|_store|return|child|sibling|stateNode|alternate|dependencies)$/i.test(key)) continue;
+       try { walk(obj[key], depth + 1); } catch(e) {}
+     }
+   }
+   walk(root, 0);
+   found.sort(function(a,b){ return b.length-a.length; });
+   return found.length ? found[0] : '';
+ }
+ function fullService(cell, shown) {
+   if (!cell) return shown;
+   var candidates = [];
+   // Thuộc tính title/aria-label/data-* có thể giữ nguyên nội dung trước khi CSS rút gọn.
+   var nodes = [cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
+   nodes.forEach(function(el) {
+     ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a) {
+       try { var v = serviceCandidate(el.getAttribute(a), shown); if (v) candidates.push(v); } catch(e) {}
+     });
+     // React lưu dữ liệu gốc trong props/fiber dù textContent đã bị rút gọn.
+     try {
+       Object.keys(el).forEach(function(k) {
+         if (k.indexOf('__reactProps$') === 0) {
+           var v = deepServiceStrings(el[k], shown); if (v) candidates.push(v);
+         }
+         if (k.indexOf('__reactFiber$') === 0) {
+           var fiber = el[k], hops = 0;
+           while (fiber && hops++ < 8) {
+             var v1 = deepServiceStrings(fiber.memoizedProps, shown);
+             var v2 = deepServiceStrings(fiber.pendingProps, shown);
+             if (v1) candidates.push(v1); if (v2) candidates.push(v2);
+             fiber = fiber.return;
+           }
+         }
+       });
+     } catch(e) {}
+   });
+   // Đọc Popover theo aria-describedby nếu phần tử đã tồn tại, không giả lập rê chuột.
+   var serviceSpan = cell.querySelector('span[aria-describedby]');
+   if (serviceSpan) {
+     var describedId = serviceSpan.getAttribute('aria-describedby');
+     var describedNode = describedId ? document.getElementById(describedId) : null;
+     if (describedNode) {
+       var popoverInner = describedNode.querySelector('.ant-popover-inner') ||
+                          (describedNode.classList && describedNode.classList.contains('ant-popover-inner') ? describedNode : null);
+       var fullText = txt(popoverInner || describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
+       var c = serviceCandidate(fullText, shown); if (c) candidates.push(c);
+     }
+   }
+   candidates.sort(function(a,b){ return b.length-a.length; });
+   return candidates.length ? candidates[0] : shown;
+ }
  var result=[], seen={};
  function add(patient,receipt,name,dept,service,age){
   patient=clean(patient);receipt=clean(receipt);
@@ -1390,7 +1505,7 @@ namespace PatientAppointmentManager
   Array.prototype.slice.call(table.querySelectorAll('tr')).forEach(function(tr){
    var c=Array.prototype.slice.call(tr.querySelectorAll('td'));if(c.length<13)return;
    function at(i){return text(c[i]);}
-   add(at(3),at(1),at(4),at(6),at(8),at(5));
+   add(at(3),at(1),at(4),at(6),fullService(c[8],at(8)),at(5));
   });
  });
  // Các bảng kết quả tìm bệnh nhân: dò theo tiêu đề thay vì phụ thuộc thứ tự cột.
@@ -1413,7 +1528,7 @@ namespace PatientAppointmentManager
   if(!trs.length)trs=Array.prototype.slice.call(table.querySelectorAll('tr')).slice(1);
   trs.forEach(function(tr){var c=Array.prototype.slice.call(tr.querySelectorAll('td'));if(!c.length)return;
    function at(i){return i>=0&&i<c.length?text(c[i]):'';}
-   add(at(pi),at(ri),at(ni),at(di),at(si),at(ai));
+   add(at(pi),at(ri),at(ni),at(di),si>=0?fullService(c[si],at(si)):'',at(ai));
   });
  });
  return JSON.stringify(result);
@@ -1728,16 +1843,21 @@ namespace PatientAppointmentManager
             normalized = new string(chars).Replace('đ', 'd').Replace('Đ', 'd');
             normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"\s+", " ").Trim();
 
+            // Ưu tiên các cụm phủ định để không nhận nhầm "không có thuốc cản quang".
             string[] noTerms = {
                 "khong tiem", "khong dung thuoc can quang",
                 "khong su dung thuoc can quang", "khong tiem thuoc can quang",
-                "khong can tiem", "khong tiem can quang"
+                "khong can tiem", "khong tiem can quang",
+                "khong co thuoc can quang", "khong co tiem thuoc can quang"
             };
             foreach (string term in noTerms)
                 if (normalized.Contains(term)) return "Không tiêm";
 
+            // Tên dịch vụ bệnh viện có thể ghi "[có thuốc cản quang]"
+            // mà không có từ "tiêm". Đây vẫn là chỉ định có tiêm cản quang.
             string[] yesTerms = {
                 "co tiem", "co tiem thuoc can quang",
+                "co thuoc can quang", "co su dung thuoc can quang",
                 "tiem thuoc can quang", "su dung thuoc can quang",
                 "can tiem thuoc can quang"
             };
