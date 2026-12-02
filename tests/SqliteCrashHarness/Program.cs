@@ -65,6 +65,7 @@ namespace SqliteCrashHarness
             string databasePath = Path.Combine(root, "crash-test.db");
             string readyPath = Path.Combine(root, "child-ready.txt");
             string releasePath = Path.Combine(root, "unused-release.txt");
+            Process child = null;
 
             try
             {
@@ -79,34 +80,47 @@ namespace SqliteCrashHarness
                     WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory
                 };
 
-                using (var child = Process.Start(start))
-                {
-                    if (child == null)
-                        throw new InvalidOperationException("Could not start crash-test child.");
+                child = Process.Start(start);
+                if (child == null)
+                    throw new InvalidOperationException("Could not start crash-test child.");
 
-                    if (!WaitForFile(readyPath, 15000))
-                    {
-                        if (!child.HasExited) child.Kill();
-                        child.WaitForExit();
-                        throw new TimeoutException("Child did not confirm an open transaction for " + journalMode + ".");
-                    }
+                if (!WaitForFile(readyPath, 15000))
+                    throw new TimeoutException("Child did not confirm an open transaction for " + journalMode + ".");
 
-                    int signaledPid = int.Parse(File.ReadAllText(readyPath));
-                    if (child.HasExited || child.Id != signaledPid)
-                        throw new InvalidOperationException("Child exited or PID evidence did not match before termination.");
+                int signaledPid = int.Parse(File.ReadAllText(readyPath));
+                if (child.HasExited || child.Id != signaledPid)
+                    throw new InvalidOperationException("Child exited or PID evidence did not match before termination.");
 
-                    // At this point the child has executed an INSERT inside an open
-                    // SQLite transaction and is blocked before Commit/Rollback.
-                    child.Kill();
-                    if (!child.WaitForExit(10000))
-                        throw new TimeoutException("Child process could not be terminated.");
-                }
+                // At this point the child has executed an INSERT inside an open
+                // SQLite transaction and is blocked before Commit/Rollback.
+                child.Kill();
+                if (!child.WaitForExit(10000))
+                    throw new TimeoutException("Child process could not be terminated.");
+
+                child.Dispose();
+                child = null;
 
                 VerifyRecoveredDatabase(databasePath, journalMode);
                 Console.WriteLine("PASS: " + journalMode + " mode recovered after killing PID recorded by the child.");
             }
             finally
             {
+                // Never leave a helper process holding the isolated test database,
+                // including when PID validation or the readiness timeout fails.
+                if (child != null)
+                {
+                    try
+                    {
+                        if (!child.HasExited)
+                        {
+                            child.Kill();
+                            child.WaitForExit(10000);
+                        }
+                    }
+                    catch { }
+                    child.Dispose();
+                }
+
                 // Delete only this harness's isolated temporary directory.
                 try { Directory.Delete(root, true); } catch { }
             }
