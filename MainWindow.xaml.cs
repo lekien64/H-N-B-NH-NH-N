@@ -1699,16 +1699,21 @@ namespace PatientAppointmentManager
             normalized = new string(chars).Replace('đ', 'd').Replace('Đ', 'd');
             normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"\s+", " ").Trim();
 
+            // Ưu tiên các cụm phủ định để không nhận nhầm "không có thuốc cản quang".
             string[] noTerms = {
                 "khong tiem", "khong dung thuoc can quang",
                 "khong su dung thuoc can quang", "khong tiem thuoc can quang",
-                "khong can tiem", "khong tiem can quang"
+                "khong can tiem", "khong tiem can quang",
+                "khong co thuoc can quang", "khong co tiem thuoc can quang"
             };
             foreach (string term in noTerms)
                 if (normalized.Contains(term)) return "Không tiêm";
 
+            // Tên dịch vụ bệnh viện có thể ghi "[có thuốc cản quang]"
+            // mà không có từ "tiêm". Đây vẫn là chỉ định có tiêm cản quang.
             string[] yesTerms = {
                 "co tiem", "co tiem thuoc can quang",
+                "co thuoc can quang", "co su dung thuoc can quang",
                 "tiem thuoc can quang", "su dung thuoc can quang",
                 "can tiem thuoc can quang"
             };
