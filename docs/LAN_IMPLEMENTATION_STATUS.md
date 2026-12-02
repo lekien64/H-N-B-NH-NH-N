@@ -248,3 +248,8 @@ Commit `b87e2ae` đã được GitHub Actions xác nhận **success** (run #202)
 Đã bổ sung bài kiểm thử dùng SQLite online backup API để chép file backup trước bootstrap sang một database phục hồi mới, không ghi đè database live. Bài kiểm tra xác nhận database phục hồi vượt `integrity_check`, giữ lại dữ liệu đánh dấu có trước bootstrap và không chứa lịch được nhập từ snapshot; database live sau activation vẫn có snapshot và trạng thái Ready.
 
 Đây là kiểm thử khả năng đọc/khôi phục backup ở cấp SQLite trên Windows CI, **không phải** quy trình restore chính thức của ứng dụng, không ghi đè file database đang sử dụng và không thay thế diễn tập hard-crash/mất điện trên Windows 7/11.
+
+
+## Bổ sung kiểm thử nội dung backup khi database đang ở WAL mode
+
+Bài kiểm thử `Activate_ConvertsWalToRollbackJournalAndCreatesVerifiedBackup` được mở rộng: tạo một bảng đánh dấu và commit dữ liệu giả khi database live đang ở WAL mode trước khi gọi activation; sau đó mở backup chỉ đọc và xác nhận dữ liệu đánh dấu vẫn tồn tại. Bài kiểm tra này xác nhận online backup giữ lại dữ liệu đã commit trước bootstrap trong kịch bản database đang cấu hình WAL. Nó không mô phỏng kill process hoặc chứng minh power-loss recovery.

@@ -195,13 +195,25 @@ INSERT INTO RecoveryMarker(Value) VALUES('PRE_BOOTSTRAP_STATE');";
             using (var command = connection.CreateCommand())
             {
                 connection.Open();
-                command.CommandText = "PRAGMA journal_mode=WAL";
-                Assert.AreEqual("wal", Convert.ToString(command.ExecuteScalar()).ToLowerInvariant());
+                command.CommandText = @"PRAGMA journal_mode=WAL;
+CREATE TABLE WalModeBackupMarker(Value TEXT NOT NULL);
+INSERT INTO WalModeBackupMarker(Value) VALUES('COMMITTED_BEFORE_BOOTSTRAP');";
+                // The live database is in WAL mode and contains committed data before
+                // the activation routine creates its pre-bootstrap online backup.
+                command.ExecuteNonQuery();
+                Assert.AreEqual("wal", Convert.ToString(new SQLiteCommand("PRAGMA journal_mode", connection).ExecuteScalar()).ToLowerInvariant());
             }
 
             SyncBootstrapImportResult result = importer.Activate(_liveConnectionString, "https://server.example/api/v1/");
             Assert.AreEqual("delete", LiveText("PRAGMA journal_mode").ToLowerInvariant());
             Assert.IsTrue(File.Exists(result.BackupPath));
+            using (var backup = new SQLiteConnection("Data Source=" + result.BackupPath + ";Version=3;Read Only=True;"))
+            using (var marker = backup.CreateCommand())
+            {
+                backup.Open();
+                marker.CommandText = "SELECT Value FROM WalModeBackupMarker";
+                Assert.AreEqual("COMMITTED_BEFORE_BOOTSTRAP", Convert.ToString(marker.ExecuteScalar()));
+            }
         }
 
         [TestMethod]

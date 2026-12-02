@@ -57,6 +57,7 @@ Nếu không thể chứng minh tiến trình bị dừng trong lúc transaction
 
 - Trước mỗi activation, xác nhận backup được tạo với tên duy nhất và không ghi đè backup cũ.
 - Xác nhận backup vượt `PRAGMA integrity_check`.
+- Với database live đang ở WAL mode, ghi và commit một marker giả trước activation; xác nhận marker xuất hiện trong backup chỉ đọc sau activation.
 - Khôi phục backup vào database mới, tách biệt; không ghi đè live DB đang mở.
 - Xác nhận bản phục hồi có `RecoveryMarker`, không chứa snapshot mới, và integrity_check trả `ok`.
 - Xác nhận người dùng Windows không được cấp quyền không thể đọc backup. Kiểm tra quyền kế thừa từ thư mục cha.
