@@ -1421,7 +1421,7 @@ namespace PatientAppointmentManager
    found.sort(function(a,b){ return b.length-a.length; });
    return found.length ? found[0] : '';
  }
- function fullService(cell) {
+ function fullService(cell, shown) {
    if (!cell) return shown;
    var candidates = [];
    // Thuộc tính title/aria-label/data-* có thể giữ nguyên nội dung trước khi CSS rút gọn.
@@ -1476,7 +1476,7 @@ namespace PatientAppointmentManager
   Array.prototype.slice.call(table.querySelectorAll('tr')).forEach(function(tr){
    var c=Array.prototype.slice.call(tr.querySelectorAll('td'));if(c.length<13)return;
    function at(i){return text(c[i]);}
-   add(at(3),at(1),at(4),at(6),fullService(c[8]),at(5));
+   add(at(3),at(1),at(4),at(6),fullService(c[8],at(8)),at(5));
   });
  });
  // Các bảng kết quả tìm bệnh nhân: dò theo tiêu đề thay vì phụ thuộc thứ tự cột.
@@ -1499,7 +1499,7 @@ namespace PatientAppointmentManager
   if(!trs.length)trs=Array.prototype.slice.call(table.querySelectorAll('tr')).slice(1);
   trs.forEach(function(tr){var c=Array.prototype.slice.call(tr.querySelectorAll('td'));if(!c.length)return;
    function at(i){return i>=0&&i<c.length?text(c[i]):'';}
-   add(at(pi),at(ri),at(ni),at(di),si>=0?fullService(c[si]):'',at(ai));
+   add(at(pi),at(ri),at(ni),at(di),si>=0?fullService(c[si],at(si)):',at(ai));
   });
  });
  return JSON.stringify(result);
