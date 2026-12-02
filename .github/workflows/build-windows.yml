@@ -141,6 +141,18 @@ jobs:
 
           Write-Host "Thu thập thành công: $($exe.Name)"
 
+          # Include the isolated HTTP smoke host as a separate test utility.
+          $smokeHost = Join-Path $root "tools/LanHttpSmokeHost/bin/Release"
+          if (-not (Test-Path (Join-Path $smokeHost "LanHttpSmokeHost.exe"))) {
+            throw "LAN HTTP smoke host executable was not found."
+          }
+
+          $smokePublish = Join-Path $publish "LanHttpSmokeHost"
+          New-Item -ItemType Directory -Path $smokePublish -Force | Out-Null
+          Copy-Item -Path (Join-Path $smokeHost '*') -Destination $smokePublish -Recurse -Force
+
+          Write-Host "Đã đóng gói LAN HTTP smoke host riêng biệt."
+
           Get-ChildItem $publish -Recurse -File |
             Select-Object Name, Length |
             Format-Table -AutoSize
