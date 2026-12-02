@@ -269,3 +269,12 @@ Thiết kế hiện tại:
 - Nếu trạng thái live đã tồn tại nhưng không khớp snapshot, thao tác từ chối và không ghi đè.
 
 Giới hạn: retry idempotent được kiểm thử bằng mô phỏng trạng thái dừng giữa hai transaction; đây chưa phải hard-process-crash test. Backup vẫn được tạo trước mỗi lần gọi Activate, chưa có retention hoặc giao diện restore. API ghi vẫn tắt, Worker không tự chạy, chưa nối UI/SyncChangeApplier và chưa dùng dữ liệu thật.
+
+
+## Ghi chú hiệu lực tài liệu sau thay đổi activation ở commit 736bb27
+
+Các mục lịch sử phía trên mô tả ATTACH, super-journal, ép `journal_mode=DELETE` và transaction trên hai database là thiết kế cũ, không còn phản ánh mã hiện tại. Thiết kế có hiệu lực là transaction một database được mô tả ở mục "Cập nhật thiết kế kích hoạt bootstrap: transaction một database" bên dưới.
+
+Kết quả CI #213 trên commit `736bb27`: build WPF thành công, 26/26 kiểm thử LAN đạt, artifact được upload. Các bài test WAL xác nhận giữ nguyên WAL và backup chứa marker đã commit. Bài retry xác nhận trạng thái live Ready có thể được đối chiếu để hoàn tất marker staging mà không chép trùng.
+
+**Chưa đạt hard-crash recovery:** chưa có bằng chứng tiến trình bị kill khi transaction live thực sự đang mở; chưa thử trên Windows 7/11; chưa thử power-loss. Không được coi test rollback exception hoặc test retry mô phỏng là thay thế cho các phép thử đó.

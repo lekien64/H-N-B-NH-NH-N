@@ -99,3 +99,8 @@ Không còn dùng transaction đa database hoặc super-journal. Activation hi�
 Nếu tiến trình dừng sau bước 3, staging vẫn có thể là Validated. Lần gọi lại phải xác nhận trạng thái Ready trên live khớp chính xác ServerKey, SnapshotId, watermark, SHA-256 và counts; chỉ khi khớp mới bỏ qua copy và hoàn tất staging marker. Mọi trạng thái khác phải từ chối, không ghi đè.
 
 Kiểm thử WAL mới xác nhận WAL được giữ nguyên và marker đã commit vẫn nằm trong backup. Kiểm thử retry mô phỏng tình huống live commit thành công nhưng staging marker chưa cập nhật. Hai kiểm thử này không thay thế process-crash test C hoặc power-loss test D ở trên.
+
+
+## Lưu ý về thiết kế hiện hành
+
+Phần mô tả activation hiện hành ở cuối tài liệu là nguồn chuẩn. Những mô tả cũ về ATTACH, super-journal hoặc ép chuyển live database sang DELETE chỉ là lịch sử và không còn áp dụng sau commit `736bb27`. Mã hiện tại dùng một transaction duy nhất trên live database, không thay đổi WAL; staging marker được cập nhật sau live commit và hoàn tất bằng retry idempotent khi live Ready khớp snapshot.

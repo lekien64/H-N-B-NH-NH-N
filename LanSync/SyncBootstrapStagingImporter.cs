@@ -186,9 +186,10 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
 
         /// <summary>
         /// Activates a validated snapshot only on a truly empty workstation database.
-        /// Existing appointments, Outbox rows, tombstones or a prior bootstrap state cause
-        /// a fail-closed refusal. The live database and staging database participate in
-        /// one SQLite transaction; a failure rolls back both the imported rows and cursor.
+        /// Staging is verified and read in its own transaction. Appointments, tombstones,
+        /// cursor and Ready state are committed atomically in one transaction on the live
+        /// database. The staging Activated marker is written afterward and can be safely
+        /// completed by retry if the process stops after the live commit.
         /// </summary>
         public SyncBootstrapImportResult Activate(string liveConnectionString, string serverKey)
         {
