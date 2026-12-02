@@ -201,6 +201,14 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
             var liveBuilder = new SQLiteConnectionStringBuilder(liveConnectionString);
             string stagePath = Path.GetFullPath(stageBuilder.DataSource);
             string livePath = Path.GetFullPath(liveBuilder.DataSource);
+
+            // Bootstrap activation must control every handle participating in the
+            // WAL-to-rollback-journal transition. Disable pooling for this activation
+            // connection and clear idle handles created by earlier pooled connections.
+            liveBuilder.Pooling = false;
+            liveConnectionString = liveBuilder.ToString();
+            SQLiteConnection.ClearAllPools();
+
             if (string.Equals(stagePath, livePath, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Database staging phải tách biệt database đang sử dụng.");
             if (!File.Exists(stagePath))
