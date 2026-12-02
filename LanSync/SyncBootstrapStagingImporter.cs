@@ -233,9 +233,18 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
                 // forcibly terminated; SQLite will still reject the transition safely.
                 SQLiteConnection.ClearAllPools();
 
+                // Perform the journal-mode transition on a dedicated, non-pooled
+                // connection after the backup/checkpoint handle has been closed.
+                // Reusing the original handle can retain SQLite pager state even after
+                // Close/Open and pool clearing.
+                using (var journalConnection = new SQLiteConnection(liveConnectionString))
+                {
+                    journalConnection.Open();
+                    SetJournalMode(journalConnection, "main", "DELETE");
+                    SetSynchronousFull(journalConnection, "main");
+                }
+
                 connection.Open();
-                SetJournalMode(connection, "main", "DELETE");
-                SetSynchronousFull(connection, "main");
 
                 using (var attach = connection.CreateCommand())
                 {
