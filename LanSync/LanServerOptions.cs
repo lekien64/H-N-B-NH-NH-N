@@ -14,6 +14,7 @@ namespace PatientAppointmentManager.LanSync
         public string ProtectedToken { get; set; }
         public string ClientId { get; set; }
         public string Role { get; set; }
+        public bool HealthOnly { get; set; }
 
         public bool IsValid()
         {
