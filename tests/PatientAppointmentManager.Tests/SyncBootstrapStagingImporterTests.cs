@@ -186,7 +186,7 @@ INSERT INTO RecoveryMarker(Value) VALUES('PRE_BOOTSTRAP_STATE');";
         }
 
         [TestMethod]
-        public void Activate_ConvertsWalToRollbackJournalAndCreatesVerifiedBackup()
+        public void Activate_PreservesWalModeAndCreatesVerifiedBackup()
         {
             var importer = new SyncBootstrapStagingImporter(_connectionString);
             importer.Import(Snapshot(12, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
@@ -198,14 +198,12 @@ INSERT INTO RecoveryMarker(Value) VALUES('PRE_BOOTSTRAP_STATE');";
                 command.CommandText = @"PRAGMA journal_mode=WAL;
 CREATE TABLE WalModeBackupMarker(Value TEXT NOT NULL);
 INSERT INTO WalModeBackupMarker(Value) VALUES('COMMITTED_BEFORE_BOOTSTRAP');";
-                // The live database is in WAL mode and contains committed data before
-                // the activation routine creates its pre-bootstrap online backup.
                 command.ExecuteNonQuery();
                 Assert.AreEqual("wal", Convert.ToString(new SQLiteCommand("PRAGMA journal_mode", connection).ExecuteScalar()).ToLowerInvariant());
             }
 
             SyncBootstrapImportResult result = importer.Activate(_liveConnectionString, "https://server.example/api/v1/");
-            Assert.AreEqual("delete", LiveText("PRAGMA journal_mode").ToLowerInvariant());
+            Assert.AreEqual("wal", LiveText("PRAGMA journal_mode").ToLowerInvariant());
             Assert.IsTrue(File.Exists(result.BackupPath));
             using (var backup = new SQLiteConnection("Data Source=" + result.BackupPath + ";Version=3;Read Only=True;"))
             using (var marker = backup.CreateCommand())
@@ -214,6 +212,36 @@ INSERT INTO WalModeBackupMarker(Value) VALUES('COMMITTED_BEFORE_BOOTSTRAP');";
                 marker.CommandText = "SELECT Value FROM WalModeBackupMarker";
                 Assert.AreEqual("COMMITTED_BEFORE_BOOTSTRAP", Convert.ToString(marker.ExecuteScalar()));
             }
+        }
+
+        [TestMethod]
+        public void Activate_RetryAfterLiveCommitBeforeStageMarkIsIdempotent()
+        {
+            var importer = new SyncBootstrapStagingImporter(_connectionString);
+            importer.Import(Snapshot(19, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D")));
+            CreateEmptyLiveDatabase();
+
+            SyncBootstrapImportResult first = importer.Activate(_liveConnectionString, "https://server.example/api/v1/");
+            Assert.IsTrue(File.Exists(first.BackupPath));
+
+            // Simulate process termination after the live transaction committed but before
+            // the separate staging marker transaction completed.
+            using (var stage = new SQLiteConnection(_connectionString))
+            using (var command = stage.CreateCommand())
+            {
+                stage.Open();
+                command.CommandText = "UPDATE BootstrapStageInfo SET State='Validated' WHERE SnapshotId=@id";
+                command.Parameters.AddWithValue("@id", first.SnapshotId);
+                Assert.AreEqual(1, command.ExecuteNonQuery());
+            }
+
+            SyncBootstrapImportResult retry = importer.Activate(_liveConnectionString, "https://server.example/api/v1/");
+            Assert.AreEqual(first.SnapshotId, retry.SnapshotId);
+            Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM Appointments"));
+            Assert.AreEqual(1L, LiveScalar("SELECT COUNT(*) FROM SyncTombstones"));
+            Assert.AreEqual(19L, LiveScalar("SELECT Cursor FROM SyncPullState WHERE ServerKey='https://server.example/api/v1/'"));
+            Assert.AreEqual("Ready", LiveText("SELECT State FROM SyncBootstrapState WHERE ServerKey='https://server.example/api/v1/'"));
+            Assert.AreEqual("Activated", Text("SELECT State FROM BootstrapStageInfo WHERE SnapshotId='" + first.SnapshotId + "'"));
         }
 
         [TestMethod]
