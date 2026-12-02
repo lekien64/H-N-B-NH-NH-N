@@ -210,6 +210,14 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
             {
                 connection.Open();
                 string backupPath = CreatePreActivationBackup(connection, livePath);
+
+                // Convert the live database before ATTACH. SQLite may reject changing
+                // main.journal_mode while another database is attached (SQLITE_LOCKED).
+                // The verified pre-activation backup above still captures the original
+                // committed WAL-mode state before this change.
+                SetJournalMode(connection, "main", "DELETE");
+                SetSynchronousFull(connection, "main");
+
                 using (var attach = connection.CreateCommand())
                 {
                     attach.CommandText = "ATTACH DATABASE @path AS bootstrap_stage";
@@ -389,8 +397,8 @@ VALUES(@server,'Ready',@snapshot,@watermark,@sha,@appointments,@tombstones,@at)"
             // SQLite's cross-database super-journal is atomic only when the main database
             // is file-backed and every participating database uses rollback journaling.
             // Refuse WAL mode rather than silently weakening crash consistency.
-            SetJournalMode(connection, "main", "DELETE");
-            SetSynchronousFull(connection, "main");
+            // main was switched to DELETE before ATTACH; only configure the
+            // attached staging database here.
             SetJournalMode(connection, "bootstrap_stage", "DELETE");
             SetSynchronousFull(connection, "bootstrap_stage");
 
