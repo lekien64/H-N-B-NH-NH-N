@@ -3,12 +3,14 @@ using System;
 namespace PatientAppointmentManager.LanSync
 {
     /// <summary>
-    /// Runtime options for the LAN API. The HTTPS certificate must already be
-    /// installed and bound by the hospital IT administrator.
+    /// Runtime options for the LAN API. The HTTP listener is intended for isolated LAN testing only.
     /// </summary>
     public sealed class LanServerOptions
     {
-        public string HttpsPrefix { get; set; }
+        public string HttpPrefix { get; set; }
+
+        // Compatibility alias for older callers. The value is now an HTTP prefix.
+        public string HttpsPrefix { get { return HttpPrefix; } set { HttpPrefix = value; } }
         public string ProtectedToken { get; set; }
         public string ClientId { get; set; }
         public string Role { get; set; }
@@ -16,11 +18,11 @@ namespace PatientAppointmentManager.LanSync
         public bool IsValid()
         {
             Uri uri;
-            return !string.IsNullOrWhiteSpace(HttpsPrefix)
-                && Uri.TryCreate(HttpsPrefix, UriKind.Absolute, out uri)
-                && uri.Scheme == Uri.UriSchemeHttps
+            return !string.IsNullOrWhiteSpace(HttpPrefix)
+                && Uri.TryCreate(HttpPrefix, UriKind.Absolute, out uri)
+                && uri.Scheme == Uri.UriSchemeHttp
                 && uri.IsLoopback == false
-                && HttpsPrefix.EndsWith("/", StringComparison.Ordinal)
+                && HttpPrefix.EndsWith("/", StringComparison.Ordinal)
                 && !string.IsNullOrWhiteSpace(ProtectedToken)
                 && !string.IsNullOrWhiteSpace(ClientId)
                 && (Role == "scheduler" || Role == "returner" || Role == "admin");
