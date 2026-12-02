@@ -1368,7 +1368,7 @@ namespace PatientAppointmentManager
   });
   var span=cell.querySelector('span[aria-describedby]');
   if(span){var id=span.getAttribute('aria-describedby'),node=id?document.getElementById(id):null;
-   if(node){var v=serviceCandidate(text(node).replace(/^Tên dịch vụ\\s*/i,''),shown);if(v)candidates.push(v);}
+   if(node){var v=serviceCandidate(text(node).replace(/^Tên dịch vụ\s*/i,''),shown);if(v)candidates.push(v);}
   }
   candidates.sort(function(a,b){return b.length-a.length;});
   return candidates.length?candidates[0]:shown;
