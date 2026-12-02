@@ -86,3 +86,16 @@ Cho đến khi có kết quả C trên cả Windows 7 và Windows 11, cùng quy 
 - Không dùng dữ liệu bệnh nhân thật.
 
 Ngay cả khi C đạt, D và kiểm thử filesystem/phần cứng vẫn là phạm vi riêng; không tuyên bố bảo đảm trước mất điện hoặc hỏng thiết bị chỉ từ process-crash test.
+
+
+## Cập nhật kiến trúc activation
+
+Không còn dùng transaction đa database hoặc super-journal. Activation hiện thực hiện:
+1. Đọc staging trong transaction riêng, kiểm tra checksum/counts và nạp các hàng giả lập đã xác thực.
+2. Tạo backup live database bằng SQLite online backup API.
+3. Ghi appointments, tombstones, cursor và bootstrap Ready trong một transaction duy nhất của live database. Không đổi WAL sang DELETE.
+4. Sau live commit, đánh dấu staging Activated trong transaction riêng.
+
+Nếu tiến trình dừng sau bước 3, staging vẫn có thể là Validated. Lần gọi lại phải xác nhận trạng thái Ready trên live khớp chính xác ServerKey, SnapshotId, watermark, SHA-256 và counts; chỉ khi khớp mới bỏ qua copy và hoàn tất staging marker. Mọi trạng thái khác phải từ chối, không ghi đè.
+
+Kiểm thử WAL mới xác nhận WAL được giữ nguyên và marker đã commit vẫn nằm trong backup. Kiểm thử retry mô phỏng tình huống live commit thành công nhưng staging marker chưa cập nhật. Hai kiểm thử này không thay thế process-crash test C hoặc power-loss test D ở trên.

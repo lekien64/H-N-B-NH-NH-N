@@ -201,152 +201,137 @@ VALUES(@id,1,@watermark,@generated,@appointments,@tombstones,@sha,@imported,'Val
             var liveBuilder = new SQLiteConnectionStringBuilder(liveConnectionString);
             string stagePath = Path.GetFullPath(stageBuilder.DataSource);
             string livePath = Path.GetFullPath(liveBuilder.DataSource);
-
-            // Bootstrap activation must control every handle participating in the
-            // WAL-to-rollback-journal transition. Disable pooling for this activation
-            // connection and clear idle handles created by earlier pooled connections.
-            liveBuilder.Pooling = false;
-            liveConnectionString = liveBuilder.ToString();
-            SQLiteConnection.ClearAllPools();
-
             if (string.Equals(stagePath, livePath, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Database staging phải tách biệt database đang sử dụng.");
             if (!File.Exists(stagePath))
                 throw new FileNotFoundException("Không tìm thấy database staging đã xác thực.", stagePath);
 
-            using (var connection = new SQLiteConnection(liveConnectionString))
+            string snapshotId;
+            string sha256;
+            string stageDataSha256;
+            long watermark;
+            long appointmentCount;
+            long tombstoneCount;
+            var appointments = new List<object[]>();
+            var tombstones = new List<object[]>();
+
+            // Read and validate the complete staged snapshot in its own transaction.
+            // Nothing is attached to the live database, so the live journal mode is untouched.
+            using (var stage = new SQLiteConnection(_stagingConnectionString))
             {
-                connection.Open();
-                string backupPath = CreatePreActivationBackup(connection, livePath);
-
-                // The online backup can leave the current SQLite handle holding
-                // resources until it is closed. In WAL mode, checkpoint first, then
-                // release and reopen the handle before requesting the journal transition.
-                // The backup above captures the original committed WAL-mode database.
-                EnsureWalCheckpointCompleted(connection);
-                connection.Close();
-
-                // System.Data.SQLite pooling can retain an idle WAL-mode handle after
-                // Close(). Such pooled handles may prevent SQLite from switching the
-                // database back to rollback journaling. Clear idle pooled handles before
-                // reopening this activation connection. Active connections are not
-                // forcibly terminated; SQLite will still reject the transition safely.
-                SQLiteConnection.ClearAllPools();
-
-                // Perform the journal-mode transition on a dedicated, non-pooled
-                // connection after the backup/checkpoint handle has been closed.
-                // Reusing the original handle can retain SQLite pager state even after
-                // Close/Open and pool clearing.
-                using (var journalConnection = new SQLiteConnection(liveConnectionString))
+                stage.Open();
+                using (var stageTx = stage.BeginTransaction(IsolationLevel.Serializable))
                 {
-                    journalConnection.Open();
-                    SetJournalMode(journalConnection, "main", "DELETE");
-                    SetSynchronousFull(journalConnection, "main");
-                }
-
-                connection.Open();
-
-                using (var attach = connection.CreateCommand())
-                {
-                    attach.CommandText = "ATTACH DATABASE @path AS bootstrap_stage";
-                    attach.Parameters.AddWithValue("@path", stagePath);
-                    attach.ExecuteNonQuery();
-                }
-
-                try
-                {
-                    ConfigureAtomicAttachedTransaction(connection, stagePath);
-                }
-                catch
-                {
-                    using (var detachAfterSetupFailure = connection.CreateCommand())
+                    using (var info = stage.CreateCommand())
                     {
-                        detachAfterSetupFailure.CommandText = "DETACH DATABASE bootstrap_stage";
-                        detachAfterSetupFailure.ExecuteNonQuery();
-                    }
-                    throw;
-                }
-
-                try
-                {
-                    using (var transaction = connection.BeginTransaction(IsolationLevel.Serializable))
-                    {
-                        string snapshotId;
-                        string sha256;
-                        string stageDataSha256;
-                        long watermark;
-                        long appointmentCount;
-                        long tombstoneCount;
-                        using (var info = connection.CreateCommand())
+                        info.Transaction = stageTx;
+                        info.CommandText = @"SELECT SnapshotId,Sha256,StageDataSha256,Watermark,AppointmentCount,TombstoneCount
+FROM BootstrapStageInfo WHERE State IN ('Validated','Activated') LIMIT 1";
+                        using (var reader = info.ExecuteReader())
                         {
-                            info.Transaction = transaction;
-                            EnsureAttachedStageDataHashColumn(connection, transaction);
-                            info.CommandText = @"SELECT SnapshotId,Sha256,StageDataSha256,Watermark,AppointmentCount,TombstoneCount
-FROM bootstrap_stage.BootstrapStageInfo WHERE State='Validated' LIMIT 1";
-                            using (var reader = info.ExecuteReader())
+                            if (!reader.Read())
+                                throw new InvalidDataException("Không có snapshot staging ở trạng thái Validated hoặc Activated.");
+                            snapshotId = Convert.ToString(reader["SnapshotId"]);
+                            sha256 = Convert.ToString(reader["Sha256"]);
+                            stageDataSha256 = Convert.ToString(reader["StageDataSha256"]);
+                            watermark = Convert.ToInt64(reader["Watermark"]);
+                            appointmentCount = Convert.ToInt64(reader["AppointmentCount"]);
+                            tombstoneCount = Convert.ToInt64(reader["TombstoneCount"]);
+                        }
+                    }
+
+                    if (string.IsNullOrWhiteSpace(stageDataSha256))
+                        throw new InvalidDataException("Snapshot staging chưa có checksum dữ liệu. Hãy nhập lại snapshot.");
+                    string actualHash = ComputeStageDataSha256(stage, stageTx, "");
+                    if (!string.Equals(stageDataSha256, actualHash, StringComparison.Ordinal))
+                        throw new InvalidDataException("Checksum dữ liệu staging không khớp. Snapshot có thể đã bị thay đổi; cần nhập lại.");
+
+                    using (var counts = stage.CreateCommand())
+                    {
+                        counts.Transaction = stageTx;
+                        counts.CommandText = @"SELECT
+(SELECT COUNT(*) FROM BootstrapStageAppointments),
+(SELECT COUNT(*) FROM BootstrapStageTombstones)";
+                        using (var reader = counts.ExecuteReader())
+                        {
+                            if (!reader.Read() ||
+                                Convert.ToInt64(reader[0]) != appointmentCount ||
+                                Convert.ToInt64(reader[1]) != tombstoneCount)
+                                throw new InvalidDataException("Số lượng dữ liệu staging không khớp metadata.");
+                        }
+                    }
+
+                    ReadStageRows(stage, stageTx,
+                        @"SELECT PatientCode,PatientName,Department,ExamCode,ServiceName,InjectionStatus,
+AppointmentDate,Shift,Status,CreatedAt,ReturnedAt,SyncId,RowVersion
+FROM BootstrapStageAppointments ORDER BY SyncId COLLATE BINARY", appointments);
+                    ReadStageRows(stage, stageTx,
+                        @"SELECT SyncId,DeletedAtUtc,RowVersion,DeletedByClientId
+FROM BootstrapStageTombstones ORDER BY SyncId COLLATE BINARY", tombstones);
+                    if (appointments.Count != appointmentCount || tombstones.Count != tombstoneCount)
+                        throw new InvalidDataException("Số dòng đọc từ staging không khớp metadata.");
+                    stageTx.Commit();
+                }
+            }
+
+            string backupPath;
+            using (var live = new SQLiteConnection(liveConnectionString))
+            {
+                live.Open();
+                backupPath = CreatePreActivationBackup(live, livePath);
+                using (var tx = live.BeginTransaction(IsolationLevel.Serializable))
+                {
+                    EnsureLiveStateTables(live, tx);
+                    bool hasState = false;
+                    using (var existing = live.CreateCommand())
+                    {
+                        existing.Transaction = tx;
+                        existing.CommandText = @"SELECT State,SnapshotId,Watermark,Sha256,AppointmentCount,TombstoneCount
+FROM SyncBootstrapState WHERE ServerKey=@server LIMIT 1";
+                        existing.Parameters.AddWithValue("@server", serverKey);
+                        using (var reader = existing.ExecuteReader())
+                        {
+                            if (reader.Read())
                             {
-                                if (!reader.Read())
-                                    throw new InvalidDataException("Không có snapshot staging ở trạng thái Validated.");
-                                snapshotId = Convert.ToString(reader["SnapshotId"]);
-                                sha256 = Convert.ToString(reader["Sha256"]);
-                                stageDataSha256 = Convert.ToString(reader["StageDataSha256"]);
-                                watermark = Convert.ToInt64(reader["Watermark"]);
-                                appointmentCount = Convert.ToInt64(reader["AppointmentCount"]);
-                                tombstoneCount = Convert.ToInt64(reader["TombstoneCount"]);
+                                hasState = true;
+                                bool same = string.Equals(Convert.ToString(reader["State"]), "Ready", StringComparison.Ordinal) &&
+                                    string.Equals(Convert.ToString(reader["SnapshotId"]), snapshotId, StringComparison.Ordinal) &&
+                                    Convert.ToInt64(reader["Watermark"]) == watermark &&
+                                    string.Equals(Convert.ToString(reader["Sha256"]), sha256, StringComparison.Ordinal) &&
+                                    Convert.ToInt64(reader["AppointmentCount"]) == appointmentCount &&
+                                    Convert.ToInt64(reader["TombstoneCount"]) == tombstoneCount;
+                                if (!same)
+                                    throw new InvalidOperationException("Máy khách đã có bootstrap khác hoặc trạng thái không nhất quán. Không ghi đè dữ liệu hiện tại.");
                             }
                         }
+                    }
 
-                        EnsureLiveStateTables(connection, transaction);
-                        EnsureEmpty(connection, transaction, "Appointments", "Máy khách đã có lịch hẹn.");
-                        EnsureEmpty(connection, transaction, "Outbox", "Máy khách còn dữ liệu Outbox.");
-                        EnsureEmpty(connection, transaction, "SyncTombstones", "Máy khách đã có tombstone cục bộ.");
-                        EnsureEmpty(connection, transaction, "SyncPullState", "Máy khách đã có cursor đồng bộ.");
-                        EnsureEmpty(connection, transaction, "SyncBootstrapState", "Máy khách đã có trạng thái bootstrap.");
+                    if (!hasState)
+                    {
+                        EnsureEmpty(live, tx, "Appointments", "Máy khách đã có lịch hẹn.");
+                        EnsureEmpty(live, tx, "Outbox", "Máy khách còn dữ liệu Outbox.");
+                        EnsureEmpty(live, tx, "SyncTombstones", "Máy khách đã có tombstone cục bộ.");
+                        EnsureEmpty(live, tx, "SyncPullState", "Máy khách đã có cursor đồng bộ.");
+                        EnsureEmpty(live, tx, "SyncBootstrapState", "Máy khách đã có trạng thái bootstrap.");
 
-                        EnsureStageCounts(connection, transaction, appointmentCount, tombstoneCount);
-                        string actualStageDataSha256 = ComputeStageDataSha256(connection, transaction, "bootstrap_stage.");
-                        if (string.IsNullOrWhiteSpace(stageDataSha256) ||
-                            !string.Equals(stageDataSha256, actualStageDataSha256, StringComparison.Ordinal))
-                            throw new InvalidDataException("Checksum dữ liệu staging không khớp. Snapshot có thể đã bị thay đổi; cần nhập lại.");
-
-                        using (var copyAppointments = connection.CreateCommand())
-                        {
-                            copyAppointments.Transaction = transaction;
-                            copyAppointments.CommandText = @"INSERT INTO main.Appointments
-(PatientCode,PatientName,Department,ExamCode,ServiceName,InjectionStatus,AppointmentDate,
-Shift,Status,CreatedAt,ReturnedAt,SyncId,RowVersion)
-SELECT PatientCode,PatientName,Department,ExamCode,ServiceName,InjectionStatus,AppointmentDate,
-Shift,Status,CreatedAt,ReturnedAt,SyncId,RowVersion
-FROM bootstrap_stage.BootstrapStageAppointments";
-                            copyAppointments.ExecuteNonQuery();
-                        }
-
-                        using (var copyTombstones = connection.CreateCommand())
-                        {
-                            copyTombstones.Transaction = transaction;
-                            copyTombstones.CommandText = @"INSERT INTO main.SyncTombstones
-(SyncId,DeletedAtUtc,RowVersion,DeletedByClientId)
-SELECT SyncId,DeletedAtUtc,RowVersion,DeletedByClientId
-FROM bootstrap_stage.BootstrapStageTombstones";
-                            copyTombstones.ExecuteNonQuery();
-                        }
-
+                        InsertLiveAppointments(live, tx, appointments);
+                        InsertLiveTombstones(live, tx, tombstones);
                         string now = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
-                        using (var cursor = connection.CreateCommand())
+
+                        using (var cursor = live.CreateCommand())
                         {
-                            cursor.Transaction = transaction;
-                            cursor.CommandText = @"INSERT INTO main.SyncPullState(ServerKey,Cursor,UpdatedAtUtc)
+                            cursor.Transaction = tx;
+                            cursor.CommandText = @"INSERT INTO SyncPullState(ServerKey,Cursor,UpdatedAtUtc)
 VALUES(@server,@cursor,@at)";
                             cursor.Parameters.AddWithValue("@server", serverKey);
                             cursor.Parameters.AddWithValue("@cursor", watermark);
                             cursor.Parameters.AddWithValue("@at", now);
                             cursor.ExecuteNonQuery();
                         }
-
-                        using (var state = connection.CreateCommand())
+                        using (var state = live.CreateCommand())
                         {
-                            state.Transaction = transaction;
-                            state.CommandText = @"INSERT INTO main.SyncBootstrapState
+                            state.Transaction = tx;
+                            state.CommandText = @"INSERT INTO SyncBootstrapState
 (ServerKey,State,SnapshotId,Watermark,Sha256,AppointmentCount,TombstoneCount,ActivatedAtUtc)
 VALUES(@server,'Ready',@snapshot,@watermark,@sha,@appointments,@tombstones,@at)";
                             state.Parameters.AddWithValue("@server", serverKey);
@@ -358,32 +343,96 @@ VALUES(@server,'Ready',@snapshot,@watermark,@sha,@appointments,@tombstones,@at)"
                             state.Parameters.AddWithValue("@at", now);
                             state.ExecuteNonQuery();
                         }
+                    }
 
-                        using (var mark = connection.CreateCommand())
-                        {
-                            mark.Transaction = transaction;
-                            mark.CommandText = "UPDATE bootstrap_stage.BootstrapStageInfo SET State='Activated' WHERE SnapshotId=@id AND State='Validated'";
-                            mark.Parameters.AddWithValue("@id", snapshotId);
-                            if (mark.ExecuteNonQuery() != 1)
-                                throw new InvalidOperationException("Không thể đánh dấu snapshot staging đã kích hoạt.");
-                        }
+                    // All live records and the Ready cursor/state commit in one transaction
+                    // against one database. WAL mode remains unchanged.
+                    tx.Commit();
+                }
+            }
 
-                        transaction.Commit();
-                        return new SyncBootstrapImportResult {
-                            SnapshotId = snapshotId, Watermark = watermark,
-                            AppointmentCount = checked((int)appointmentCount),
-                            TombstoneCount = checked((int)tombstoneCount), Sha256 = sha256,
-                            BackupPath = backupPath
-                        };
+            // If the process stops after the live commit, a retry recognizes the matching
+            // Ready state and only completes this separate staging marker.
+            using (var stage = new SQLiteConnection(_stagingConnectionString))
+            {
+                stage.Open();
+                using (var tx = stage.BeginTransaction(IsolationLevel.Serializable))
+                using (var mark = stage.CreateCommand())
+                {
+                    mark.Transaction = tx;
+                    mark.CommandText = "UPDATE BootstrapStageInfo SET State='Activated' WHERE SnapshotId=@id AND State IN ('Validated','Activated')";
+                    mark.Parameters.AddWithValue("@id", snapshotId);
+                    if (mark.ExecuteNonQuery() != 1)
+                        throw new InvalidOperationException("Không thể hoàn tất trạng thái staging sau khi database chính đã sẵn sàng. Có thể chạy lại bootstrap để đối chiếu an toàn.");
+                    tx.Commit();
+                }
+            }
+
+            return new SyncBootstrapImportResult {
+                SnapshotId = snapshotId, Watermark = watermark,
+                AppointmentCount = checked((int)appointmentCount),
+                TombstoneCount = checked((int)tombstoneCount), Sha256 = sha256,
+                BackupPath = backupPath
+            };
+        }
+
+        private static void ReadStageRows(SQLiteConnection connection, SQLiteTransaction transaction,
+            string sql, IList<object[]> rows)
+        {
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = sql;
+                using (var reader = command.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        var values = new object[reader.FieldCount];
+                        reader.GetValues(values);
+                        rows.Add(values);
                     }
                 }
-                finally
+            }
+        }
+
+        private static void InsertLiveAppointments(SQLiteConnection connection, SQLiteTransaction transaction,
+            IList<object[]> rows)
+        {
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = @"INSERT INTO Appointments
+(PatientCode,PatientName,Department,ExamCode,ServiceName,InjectionStatus,AppointmentDate,
+Shift,Status,CreatedAt,ReturnedAt,SyncId,RowVersion)
+VALUES(@patient,@name,@department,@exam,@service,@injection,@date,@shift,@status,@created,@returned,@sync,@version)";
+                string[] names = { "@patient","@name","@department","@exam","@service","@injection",
+                    "@date","@shift","@status","@created","@returned","@sync","@version" };
+                foreach (string name in names) command.Parameters.Add(new SQLiteParameter(name));
+                foreach (object[] row in rows)
                 {
-                    using (var detach = connection.CreateCommand())
-                    {
-                        detach.CommandText = "DETACH DATABASE bootstrap_stage";
-                        detach.ExecuteNonQuery();
-                    }
+                    for (int i = 0; i < names.Length; i++)
+                        command.Parameters[i].Value = row[i] ?? DBNull.Value;
+                    command.ExecuteNonQuery();
+                }
+            }
+        }
+
+        private static void InsertLiveTombstones(SQLiteConnection connection, SQLiteTransaction transaction,
+            IList<object[]> rows)
+        {
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = @"INSERT INTO SyncTombstones
+(SyncId,DeletedAtUtc,RowVersion,DeletedByClientId)
+VALUES(@sync,@deleted,@version,@client)";
+                string[] names = { "@sync","@deleted","@version","@client" };
+                foreach (string name in names) command.Parameters.Add(new SQLiteParameter(name));
+                foreach (object[] row in rows)
+                {
+                    for (int i = 0; i < names.Length; i++)
+                        command.Parameters[i].Value = row[i] ?? DBNull.Value;
+                    command.ExecuteNonQuery();
                 }
             }
         }
@@ -420,64 +469,6 @@ VALUES(@server,'Ready',@snapshot,@watermark,@sha,@appointments,@tombstones,@at)"
             }
         }
 
-        private static void ConfigureAtomicAttachedTransaction(SQLiteConnection connection, string stagePath)
-        {
-            // SQLite's cross-database super-journal is atomic only when the main database
-            // is file-backed and every participating database uses rollback journaling.
-            // Refuse WAL mode rather than silently weakening crash consistency.
-            // main was switched to DELETE before ATTACH; only configure the
-            // attached staging database here.
-            SetJournalMode(connection, "bootstrap_stage", "DELETE");
-            SetSynchronousFull(connection, "bootstrap_stage");
-
-            if (!string.Equals(ReadJournalMode(connection, "main"), "delete", StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(ReadJournalMode(connection, "bootstrap_stage"), "delete", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Không thể bật rollback journal cho cả hai database; đã dừng kích hoạt để bảo vệ tính nguyên tử.");
-        }
-
-        private static void EnsureWalCheckpointCompleted(SQLiteConnection connection)
-        {
-            using (var command = connection.CreateCommand())
-            {
-                command.CommandText = "PRAGMA main.wal_checkpoint(TRUNCATE)";
-                using (var reader = command.ExecuteReader())
-                {
-                    if (!reader.Read())
-                        throw new InvalidOperationException("Không nhận được kết quả WAL checkpoint trước bootstrap.");
-                    int busy = Convert.ToInt32(reader[0]);
-                    if (busy != 0)
-                        throw new InvalidOperationException("Không thể hoàn tất WAL checkpoint vì database đang được sử dụng; bootstrap đã dừng an toàn.");
-                }
-            }
-        }
-
-        private static void SetJournalMode(SQLiteConnection connection, string schema, string mode)
-        {
-            using (var command = connection.CreateCommand())
-            {
-                command.CommandText = "PRAGMA " + schema + ".journal_mode=" + mode;
-                command.ExecuteScalar();
-            }
-        }
-
-        private static string ReadJournalMode(SQLiteConnection connection, string schema)
-        {
-            using (var command = connection.CreateCommand())
-            {
-                command.CommandText = "PRAGMA " + schema + ".journal_mode";
-                return Convert.ToString(command.ExecuteScalar());
-            }
-        }
-
-        private static void SetSynchronousFull(SQLiteConnection connection, string schema)
-        {
-            using (var command = connection.CreateCommand())
-            {
-                command.CommandText = "PRAGMA " + schema + ".synchronous=FULL";
-                command.ExecuteNonQuery();
-            }
-        }
-
         private static void EnsureLiveStateTables(SQLiteConnection c, SQLiteTransaction tx)
         {
             using (var command = c.CreateCommand())
@@ -503,25 +494,6 @@ CREATE TABLE IF NOT EXISTS SyncBootstrapState(
                 command.CommandText = "SELECT COUNT(*) FROM main." + table;
                 if (Convert.ToInt64(command.ExecuteScalar()) != 0)
                     throw new InvalidOperationException(message + " Cần đối chiếu dữ liệu trước khi bootstrap.");
-            }
-        }
-
-        private static void EnsureStageCounts(SQLiteConnection c, SQLiteTransaction tx,
-            long appointmentCount, long tombstoneCount)
-        {
-            using (var command = c.CreateCommand())
-            {
-                command.Transaction = tx;
-                command.CommandText = @"SELECT
-(SELECT COUNT(*) FROM bootstrap_stage.BootstrapStageAppointments),
-(SELECT COUNT(*) FROM bootstrap_stage.BootstrapStageTombstones)";
-                using (var reader = command.ExecuteReader())
-                {
-                    if (!reader.Read()
-                        || Convert.ToInt64(reader[0]) != appointmentCount
-                        || Convert.ToInt64(reader[1]) != tombstoneCount)
-                        throw new InvalidDataException("Dữ liệu staging thay đổi hoặc số lượng không khớp.");
-                }
             }
         }
 
@@ -577,29 +549,6 @@ CREATE TABLE IF NOT EXISTS BootstrapStageTombstones(
                     command.ExecuteNonQuery();
                 }
             }
-        }
-
-        private static void EnsureAttachedStageDataHashColumn(SQLiteConnection c, SQLiteTransaction tx)
-        {
-            bool found = false;
-            using (var command = c.CreateCommand())
-            {
-                command.Transaction = tx;
-                command.CommandText = "PRAGMA bootstrap_stage.table_info(BootstrapStageInfo)";
-                using (var reader = command.ExecuteReader())
-                {
-                    while (reader.Read())
-                    {
-                        if (string.Equals(Convert.ToString(reader["name"]), "StageDataSha256", StringComparison.OrdinalIgnoreCase))
-                        {
-                            found = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (!found)
-                throw new InvalidDataException("Staging được tạo bởi phiên bản cũ, chưa có checksum dữ liệu. Hãy nhập lại snapshot.");
         }
 
         private static string ComputeStageDataSha256(SQLiteConnection c, SQLiteTransaction tx, string prefix)

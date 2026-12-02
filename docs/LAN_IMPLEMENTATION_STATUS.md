@@ -253,3 +253,19 @@ Commit `b87e2ae` đã được GitHub Actions xác nhận **success** (run #202)
 ## Bổ sung kiểm thử nội dung backup khi database đang ở WAL mode
 
 Bài kiểm thử `Activate_ConvertsWalToRollbackJournalAndCreatesVerifiedBackup` được mở rộng: tạo một bảng đánh dấu và commit dữ liệu giả khi database live đang ở WAL mode trước khi gọi activation; sau đó mở backup chỉ đọc và xác nhận dữ liệu đánh dấu vẫn tồn tại. Bài kiểm tra này xác nhận online backup giữ lại dữ liệu đã commit trước bootstrap trong kịch bản database đang cấu hình WAL. Nó không mô phỏng kill process hoặc chứng minh power-loss recovery.
+
+
+## Cập nhật thiết kế kích hoạt bootstrap: transaction một database
+
+Thiết kế ATTACH hai database và chuyển journal mode sang DELETE đã được thay thế vì gây lỗi khóa SQLite và làm tăng độ phức tạp recovery.
+
+Thiết kế hiện tại:
+- Không dùng `ATTACH`, không thay đổi `journal_mode`; database chính có thể tiếp tục ở WAL.
+- Đọc staging trong transaction riêng, kiểm tra metadata, số lượng và SHA-256; materialize các hàng đã xác thực trước khi ghi live.
+- Tạo backup online của live database trước khi thay đổi.
+- Ghi Appointments, SyncTombstones, SyncPullState và SyncBootstrapState=Ready trong một transaction duy nhất trên database live.
+- Sau khi live commit, cập nhật BootstrapStageInfo.State=Activated trong transaction riêng ở staging.
+- Nếu tiến trình dừng sau live commit nhưng trước khi staging được đánh dấu, lần chạy lại so khớp ServerKey, SnapshotId, watermark, checksum và counts với trạng thái Ready; nếu khớp thì không chép lại, chỉ hoàn tất marker staging.
+- Nếu trạng thái live đã tồn tại nhưng không khớp snapshot, thao tác từ chối và không ghi đè.
+
+Giới hạn: retry idempotent được kiểm thử bằng mô phỏng trạng thái dừng giữa hai transaction; đây chưa phải hard-process-crash test. Backup vẫn được tạo trước mỗi lần gọi Activate, chưa có retention hoặc giao diện restore. API ghi vẫn tắt, Worker không tự chạy, chưa nối UI/SyncChangeApplier và chưa dùng dữ liệu thật.
