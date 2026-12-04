@@ -63,6 +63,8 @@ namespace PatientAppointmentManager
         }
 
         private string CurrentPerformanceMode = "low";
+        private string _selectedCloudOrganizationId = null;
+        private string _selectedCloudRole = null;
 
         // Theo dõi kết quả đơn lẻ xuất hiện tự động trên trang bệnh viện.
         private DispatcherTimer _singlePatientWatchTimer;
@@ -381,42 +383,86 @@ namespace PatientAppointmentManager
                         email, password, CancellationToken.None);
                     SupabasePasswordBox.Clear();
                     string signedInEmail = string.IsNullOrWhiteSpace(session.Email) ? email : session.Email;
-                    try
+
+                    using (var membership = new SupabaseMembershipClient(options, auth))
                     {
-                        using (var membership = new SupabaseMembershipClient(options, auth))
+                        var memberships = await membership.GetMyMembershipsAsync(CancellationToken.None);
+                        CloudOrganizationBox.ItemsSource = memberships;
+                        CloudOrganizationBox.DisplayMemberPath = "OrganizationId";
+                        CloudOrganizationBox.SelectedValuePath = "OrganizationId";
+                        _selectedCloudOrganizationId = null;
+                        _selectedCloudRole = null;
+
+                        if (memberships.Count == 0)
                         {
-                            var memberships = await membership.GetMyMembershipsAsync(CancellationToken.None);
-                            if (memberships.Count == 0)
-                            {
-                                CloudAuthStatusText.Text = "Đã xác thực tài khoản " + signedInEmail +
-                                    " nhưng chưa được cấp vào tổ chức. Liên hệ quản trị viên để được phân quyền.";
-                            }
-                            else if (memberships.Count == 1)
-                            {
-                                CloudAuthStatusText.Text = "Đăng nhập thành công: " + signedInEmail +
-                                    ". Vai trò tổ chức: " + memberships[0].Role +
-                                    ". Phiên đã được mã hóa bằng DPAPI.";
-                            }
-                            else
-                            {
-                                CloudAuthStatusText.Text = "Đã xác thực tài khoản " + signedInEmail +
-                                    ". Tài khoản thuộc " + memberships.Count +
-                                    " tổ chức; cần bước chọn tổ chức trước khi thao tác lịch.";
-                            }
+                            CloudAuthStatusText.Text = "Đã xác thực " + signedInEmail +
+                                " nhưng tài khoản chưa được cấp vào tổ chức. Chưa thể xem hoặc sửa lịch.";
+                            return;
                         }
-                    }
-                    catch
-                    {
-                        CloudAuthStatusText.Text = "Đã xác thực tài khoản " + signedInEmail +
-                            " và lưu phiên, nhưng chưa kiểm tra được quyền tổ chức. Không thực hiện thao tác dữ liệu cloud.";
+
+                        if (memberships.Count == 1)
+                        {
+                            CloudOrganizationBox.SelectedIndex = 0;
+                            var selected = memberships[0];
+                            _selectedCloudOrganizationId = selected.OrganizationId;
+                            _selectedCloudRole = selected.Role;
+                            await RefreshCloudAppointmentsAsync(options, auth);
+                            CloudAuthStatusText.Text = "Đăng nhập thành công: " + signedInEmail +
+                                ". Vai trò: " + selected.Role + ". Đã tải dữ liệu tổ chức.";
+                        }
+                        else
+                        {
+                            CloudAuthStatusText.Text = "Đăng nhập thành công: " + signedInEmail +
+                                ". Tài khoản thuộc " + memberships.Count +
+                                " tổ chức. Chọn tổ chức rồi bấm Tải dữ liệu.";
+                        }
                     }
                 }
             }
             catch (Exception)
             {
                 SupabasePasswordBox.Clear();
-                CloudAuthStatusText.Text = "Đăng nhập thất bại. Kiểm tra cấu hình, tài khoản và kết nối mạng.";
+                CloudAuthStatusText.Text = "Đăng nhập hoặc tải dữ liệu thất bại. Kiểm tra cấu hình, quyền và kết nối mạng.";
             }
+        }
+
+        private async void CloudSync_Click(object sender, RoutedEventArgs e)
+        {
+            var selected = CloudOrganizationBox.SelectedItem as OrganizationMembership;
+            if (selected == null)
+            {
+                CloudAuthStatusText.Text = "Hãy đăng nhập và chọn tổ chức trước.";
+                return;
+            }
+
+            try
+            {
+                var options = SupabaseOptions.Load();
+                using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+                {
+                    _selectedCloudOrganizationId = selected.OrganizationId;
+                    _selectedCloudRole = selected.Role;
+                    await RefreshCloudAppointmentsAsync(options, auth);
+                }
+                CloudAuthStatusText.Text = "Đã tải dữ liệu tổ chức. Vai trò: " + selected.Role + ".";
+            }
+            catch (Exception)
+            {
+                CloudAuthStatusText.Text = "Không tải được dữ liệu máy chủ. Kiểm tra Internet và phiên đăng nhập.";
+            }
+        }
+
+        private async Task RefreshCloudAppointmentsAsync(
+            SupabaseOptions options, SupabaseAuthClient auth)
+        {
+            if (string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+                throw new InvalidOperationException("Chưa chọn tổ chức.");
+
+            var sync = new CloudAppointmentSyncService(options, auth);
+            int count = await sync.RefreshActiveAppointmentsAsync(
+                _selectedCloudOrganizationId, CancellationToken.None);
+            LoadAppointments();
+            CloudAuthStatusText.Text = "Đã đồng bộ " + count + " lịch đang hiệu lực.";
         }
 
         private async void SupabaseSignOut_Click(object sender, RoutedEventArgs e)
@@ -2101,7 +2147,7 @@ namespace PatientAppointmentManager
             await InspectBrowserDomAsync(ActiveBrowser, "Trình duyệt thêm lịch");
         }
 
-        private void AddAppointment_Click(object sender, RoutedEventArgs e)
+        private async void AddAppointment_Click(object sender, RoutedEventArgs e)
         {
             string code = (PatientCodeBox.Text ?? "").Trim();
             string name = (PatientNameBox.Text ?? "").Trim();
@@ -2111,25 +2157,13 @@ namespace PatientAppointmentManager
             var injectionItem = InjectionStatusBox.SelectedItem as ComboBoxItem;
             string injectionStatus = injectionItem == null ? "Không tiêm" : injectionItem.Content.ToString();
 
-            if (code.Length == 0 ||
-                name.Length == 0 ||
-                department.Length == 0 ||
-                AppointmentDatePicker.SelectedDate == null ||
+            if (code.Length == 0 || name.Length == 0 || department.Length == 0 ||
+                exam.Length == 0 || AppointmentDatePicker.SelectedDate == null ||
                 ShiftBox.SelectedItem == null)
             {
                 ShowAppMessage(
-                    "Vui lòng nhập đầy đủ mã bệnh nhân, tên bệnh nhân, khoa phòng, ngày hẹn và buổi hẹn.",
+                    "Vui lòng nhập đủ mã bệnh nhân, tên bệnh nhân, khoa phòng, số phiếu chỉ định, ngày và buổi hẹn.",
                     "Thiếu thông tin",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
-
-            if (Database.HasActiveAppointment(code, exam))
-            {
-                ShowAppMessage(
-                    "Bệnh nhân đã có lịch hẹn đang hiệu lực. Vui lòng kiểm tra lịch cũ trước khi thêm lịch mới.",
-                    "Phát hiện lịch trùng",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
                 return;
@@ -2137,10 +2171,15 @@ namespace PatientAppointmentManager
 
             var selectedShift = ShiftBox.SelectedItem as ComboBoxItem;
             if (selectedShift == null) return;
+            if (string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+            {
+                ShowAppMessage("Chưa chọn tổ chức Internet. Hãy đăng nhập Supabase và tải dữ liệu tổ chức trước khi tạo lịch.");
+                return;
+            }
 
             try
             {
-                Database.Add(new Appointment
+                var appointment = new Appointment
                 {
                     PatientCode = code,
                     PatientName = name,
@@ -2148,25 +2187,44 @@ namespace PatientAppointmentManager
                     ExamCode = exam,
                     ServiceName = service,
                     InjectionStatus = injectionStatus,
-                    AppointmentDate = AppointmentDatePicker.SelectedDate.Value,
-                    Shift = selectedShift.Content.ToString()
-                });
+                    AppointmentDate = AppointmentDatePicker.SelectedDate.Value.Date,
+                    Shift = selectedShift.Content.ToString(),
+                    Status = "Đã hẹn",
+                    CreatedAt = DateTime.Now
+                };
 
-                ShowAppMessage("Đã thêm lịch hẹn thành công.");
+                var options = SupabaseOptions.Load();
+                using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+                using (var commands = new CloudAppointmentCommandService(options, auth))
+                {
+                    CloudAppointmentWriteResult result = await commands.CreateAsync(
+                        _selectedCloudOrganizationId, Guid.NewGuid(), appointment, CancellationToken.None);
 
-                PatientCodeBox.Clear();
-                PatientNameBox.Clear();
-                DepartmentBox.Clear();
-                ExamCodeBox.Clear();
+                    if (result.IsDuplicate)
+                    {
+                        ShowAppMessage(
+                            "Lịch đã tồn tại trên máy chủ với cùng Mã BN và Số phiếu chỉ định. Không tạo thêm lịch trùng.",
+                            "Phát hiện lịch trùng",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
 
-                ServiceBox.Text = "Chụp CLVT";
-                InjectionStatusBox.SelectedIndex = 2;
-                AppointmentDatePicker.SelectedDate = DateTime.Today.AddDays(1);
-                ShiftBox.SelectedIndex = 0;
+                    ShowAppMessage("Đã tạo lịch trên máy chủ và cập nhật danh sách các máy.");
+                    PatientCodeBox.Clear();
+                    PatientNameBox.Clear();
+                    DepartmentBox.Clear();
+                    ExamCodeBox.Clear();
+                    ServiceBox.Text = "Chụp CLVT";
+                    InjectionStatusBox.SelectedIndex = 2;
+                    AppointmentDatePicker.SelectedDate = DateTime.Today.AddDays(1);
+                    ShiftBox.SelectedIndex = 0;
+                    LoadAppointments();
+                }
             }
             catch (Exception ex)
             {
-                ShowAppMessage("Không thể lưu lịch hẹn.\n\n" + ex.Message);
+                ShowAppMessage("Không thể tạo lịch trên máy chủ. Không lưu ngoại tuyến.\n\n" + ex.Message);
             }
         }
 
