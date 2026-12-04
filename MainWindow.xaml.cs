@@ -65,6 +65,7 @@ namespace PatientAppointmentManager
         private string CurrentPerformanceMode = "low";
         private string _selectedCloudOrganizationId = null;
         private string _selectedCloudRole = null;
+        private bool _cloudReady = false;
 
         // Theo dõi kết quả đơn lẻ xuất hiện tự động trên trang bệnh viện.
         private DispatcherTimer _singlePatientWatchTimer;
@@ -360,6 +361,9 @@ namespace PatientAppointmentManager
 
         private async void SupabaseSignIn_Click(object sender, RoutedEventArgs e)
         {
+            _cloudReady = false;
+            _selectedCloudOrganizationId = null;
+            _selectedCloudRole = null;
             try
             {
                 var options = new SupabaseOptions
@@ -428,6 +432,7 @@ namespace PatientAppointmentManager
 
         private async void CloudSync_Click(object sender, RoutedEventArgs e)
         {
+            _cloudReady = false;
             var selected = CloudOrganizationBox.SelectedItem as OrganizationMembership;
             if (selected == null)
             {
@@ -461,12 +466,21 @@ namespace PatientAppointmentManager
             var sync = new CloudAppointmentSyncService(options, auth);
             int count = await sync.RefreshActiveAppointmentsAsync(
                 _selectedCloudOrganizationId, CancellationToken.None);
+            _cloudReady = true;
             LoadAppointments();
             CloudAuthStatusText.Text = "Đã đồng bộ " + count + " lịch đang hiệu lực.";
         }
 
         private async void SupabaseSignOut_Click(object sender, RoutedEventArgs e)
         {
+            _cloudReady = false;
+            _selectedCloudOrganizationId = null;
+            _selectedCloudRole = null;
+            if (CloudOrganizationBox != null)
+            {
+                CloudOrganizationBox.ItemsSource = null;
+                CloudOrganizationBox.SelectedItem = null;
+            }
             try
             {
                 var options = SupabaseOptions.Load();
@@ -2171,9 +2185,9 @@ namespace PatientAppointmentManager
 
             var selectedShift = ShiftBox.SelectedItem as ComboBoxItem;
             if (selectedShift == null) return;
-            if (string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+            if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
             {
-                ShowAppMessage("Chưa chọn tổ chức Internet. Hãy đăng nhập Supabase và tải dữ liệu tổ chức trước khi tạo lịch.");
+                ShowAppMessage("Chưa xác thực và tải dữ liệu tổ chức thành công. Hãy đăng nhập Supabase, chọn tổ chức và tải dữ liệu trước khi tạo lịch.");
                 return;
             }
 
