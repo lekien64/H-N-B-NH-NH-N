@@ -2421,13 +2421,22 @@ namespace PatientAppointmentManager
                     }
                 }
 
+                // Khi có từ khóa tìm kiếm, bỏ giới hạn ngày để tìm trên toàn bộ lịch hẹn.
+                // Các bộ lọc buổi, trạng thái trả hẹn và loại tiêm vẫn được giữ nguyên.
+                bool searchingAllDates = !string.IsNullOrWhiteSpace(
+                    AppointmentSearchBox == null ? "" : AppointmentSearchBox.Text.Trim());
+                DateTime visibleFrom = searchingAllDates ? new DateTime(1, 1, 1) : from.Date;
+                DateTime visibleTo = searchingAllDates ? new DateTime(9999, 12, 31) : to.Date;
+
                 DataTable visibleData = Database.GetAppointments(
-                    from.Date,
-                    to.Date,
+                    visibleFrom,
+                    visibleTo,
                     shift,
                     IncludeReturnedCheck.IsChecked == true,
                     injectionFilter,
                     _selectedCloudOrganizationId);
+
+                AddNormalizedSearchColumns(visibleData);
 
                 ConfigureAppointmentsGrid(visibleData);
                 _appointmentsView = visibleData.DefaultView;
@@ -2620,7 +2629,41 @@ namespace PatientAppointmentManager
         private void AppointmentSearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             if (IsLoaded)
-                ApplyAppointmentSearchFilter();
+                LoadAppointments();
+        }
+
+        private static void AddNormalizedSearchColumns(DataTable data)
+        {
+            if (data == null) return;
+
+            string[] sourceColumns = { "Tên bệnh nhân", "Mã BN", "Mã chỉ định" };
+            string[] searchColumns = { "SearchPatientName", "SearchPatientCode", "SearchExamCode" };
+
+            for (int i = 0; i < searchColumns.Length; i++)
+            {
+                if (!data.Columns.Contains(searchColumns[i]))
+                    data.Columns.Add(searchColumns[i], typeof(string));
+            }
+
+            foreach (DataRow row in data.Rows)
+            {
+                for (int i = 0; i < sourceColumns.Length; i++)
+                {
+                    string source = data.Columns.Contains(sourceColumns[i])
+                        ? Convert.ToString(row[sourceColumns[i]]) : "";
+                    row[searchColumns[i]] = NormalizeVietnameseSearch(source);
+                }
+            }
+        }
+
+        private static string NormalizeVietnameseSearch(string value)
+        {
+            string normalized = (value ?? "").Normalize(NormalizationForm.FormD);
+            var chars = normalized.Where(c =>
+                System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) !=
+                System.Globalization.UnicodeCategory.NonSpacingMark).ToArray();
+
+            return new string(chars).Replace('đ', 'd').Replace('Đ', 'D').ToLowerInvariant();
         }
 
         private void ApplyAppointmentSearchFilter()
@@ -2635,12 +2678,12 @@ namespace PatientAppointmentManager
                 return;
             }
 
-            string value = EscapeDataViewLikeValue(search);
+            string value = EscapeDataViewLikeValue(NormalizeVietnameseSearch(search));
             string pattern = "'%" + value + "%'";
             _appointmentsView.RowFilter =
-                "[Tên bệnh nhân] LIKE " + pattern +
-                " OR [Mã BN] LIKE " + pattern +
-                " OR [Mã chỉ định] LIKE " + pattern;
+                "[SearchPatientName] LIKE " + pattern +
+                " OR [SearchPatientCode] LIKE " + pattern +
+                " OR [SearchExamCode] LIKE " + pattern;
         }
 
         private static string EscapeDataViewLikeValue(string value)
