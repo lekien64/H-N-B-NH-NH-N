@@ -32,6 +32,7 @@ namespace PatientAppointmentManager
         {
             InitializeComponent();
             Loaded += MainWindow_PerformanceLoaded;
+            Loaded += MainWindow_RestoreCloudSession;
 
             Database.Initialize();
             LoadAppSettings();
@@ -340,11 +341,89 @@ namespace PatientAppointmentManager
                 panel.Background = new System.Windows.Media.SolidColorBrush(gradient.GradientStops[0].Color);
         }
 
+        private void SetCloudSignedInVisual(bool signedIn)
+        {
+            if (SupabasePasswordBox != null)
+                SupabasePasswordBox.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
+            if (SupabaseSignInButton != null)
+                SupabaseSignInButton.Visibility = signedIn ? Visibility.Collapsed : Visibility.Visible;
+            if (CloudAuthStatusText != null)
+                CloudAuthStatusText.Foreground = signedIn
+                    ? System.Windows.Media.Brushes.SeaGreen
+                    : System.Windows.Media.Brushes.SlateGray;
+        }
+
+        private async void MainWindow_RestoreCloudSession(object sender, RoutedEventArgs e)
+        {
+            var options = SupabaseOptions.Load();
+            var stored = new CloudSessionStore().Load();
+            if (!options.IsConfigured || stored == null)
+                return;
+
+            try
+            {
+                CloudAuthStatusText.Text = "Đang khôi phục phiên đăng nhập đã lưu...";
+                using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+                {
+                    var currentUser = await auth.GetCurrentUserAsync(CancellationToken.None);
+                    if (currentUser == null)
+                        throw new InvalidOperationException("Phiên đăng nhập không còn hợp lệ.");
+
+                    string email = stored.Email;
+                    object emailValue;
+                    if (currentUser.TryGetValue("email", out emailValue) && emailValue != null)
+                        email = Convert.ToString(emailValue);
+
+                    using (var membership = new SupabaseMembershipClient(options, auth))
+                    {
+                        var memberships = await membership.GetMyMembershipsAsync(CancellationToken.None);
+                        CloudOrganizationBox.ItemsSource = memberships;
+                        CloudOrganizationBox.DisplayMemberPath = "OrganizationId";
+                        CloudOrganizationBox.SelectedValuePath = "OrganizationId";
+                        SetCloudSignedInVisual(true);
+
+                        if (memberships.Count == 1)
+                        {
+                            var selected = memberships[0];
+                            CloudOrganizationBox.SelectedIndex = 0;
+                            _selectedCloudOrganizationId = selected.OrganizationId;
+                            _selectedCloudRole = selected.Role;
+                            await RefreshCloudAppointmentsAsync(options, auth);
+                            StartRealtimeSubscription(options, selected.OrganizationId);
+                            CloudAuthStatusText.Text = "Đăng nhập thành công: " + email +
+                                ". Phiên đã được khôi phục tự động. Vai trò: " + selected.Role + ".";
+                        }
+                        else if (memberships.Count > 1)
+                        {
+                            _cloudReady = false;
+                            CloudAuthStatusText.Text = "Đăng nhập thành công: " + email +
+                                ". Đã khôi phục phiên. Chọn tổ chức rồi bấm Tải dữ liệu tổ chức.";
+                        }
+                        else
+                        {
+                            _cloudReady = false;
+                            CloudAuthStatusText.Text = "Đã khôi phục phiên " + email +
+                                " nhưng tài khoản chưa có tổ chức được cấp quyền.";
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _cloudReady = false;
+                _selectedCloudOrganizationId = null;
+                _selectedCloudRole = null;
+                SetCloudSignedInVisual(false);
+                CloudAuthStatusText.Text = "Không thể khôi phục phiên đã lưu. Vui lòng đăng nhập lại. " +
+                    DescribeCloudFailure("khôi phục phiên", ex);
+            }
+        }
+
         private void InitializeSupabasePanel()
         {
             var options = SupabaseOptions.Load();
             if (SupabaseUrlBox != null) SupabaseUrlBox.Text = options.ProjectUrl ?? "";
-            if (SupabaseKeyBox != null) SupabaseKeyBox.Text = options.PublishableKey ?? "";
+            if (SupabaseKeyBox != null) SupabaseKeyBox.Password = options.PublishableKey ?? "";
 
             var session = new CloudSessionStore().Load();
             if (CloudAuthStatusText != null)
@@ -367,7 +446,7 @@ namespace PatientAppointmentManager
                 var options = new SupabaseOptions
                 {
                     ProjectUrl = SupabaseUrlBox.Text.Trim(),
-                    PublishableKey = SupabaseKeyBox.Text.Trim()
+                    PublishableKey = SupabaseKeyBox.Password.Trim()
                 };
                 options.Save();
                 CloudAuthStatusText.Text = "Đã lưu cấu hình Supabase trên máy này.";
@@ -431,6 +510,7 @@ namespace PatientAppointmentManager
                     var session = await auth.SignInWithPasswordAsync(
                         email, password, CancellationToken.None);
                     SupabasePasswordBox.Clear();
+                    SetCloudSignedInVisual(true);
                     string signedInEmail = string.IsNullOrWhiteSpace(session.Email) ? email : session.Email;
 
                     stage = "đọc quyền thành viên và danh sách tổ chức";
@@ -628,8 +708,10 @@ namespace PatientAppointmentManager
         private async void SupabaseSignOut_Click(object sender, RoutedEventArgs e)
         {
             _cloudReady = false;
+            StopRealtimeSubscription();
             _selectedCloudOrganizationId = null;
             _selectedCloudRole = null;
+            SetCloudSignedInVisual(false);
             if (CloudOrganizationBox != null)
             {
                 CloudOrganizationBox.ItemsSource = null;
