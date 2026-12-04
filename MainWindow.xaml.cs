@@ -5,6 +5,7 @@ using System.Data;
 using System.ComponentModel;
 using System.Text;
 using System.Threading.Tasks;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using System.Web.Script.Serialization;
@@ -18,6 +19,7 @@ using System.Windows.Threading;
 using CefSharp;
 using CefSharp.Wpf;
 using PatientAppointmentManager.Data;
+using PatientAppointmentManager.Cloud;
 using PatientAppointmentManager.Models;
 using Google.Apis.Drive.v3;
 
@@ -32,6 +34,7 @@ namespace PatientAppointmentManager
 
             Database.Initialize();
             LoadAppSettings();
+            InitializeSupabasePanel();
             UpdateSidebarSelection("add");
 
             AppointmentDatePicker.SelectedDate = DateTime.Today.AddDays(1);
@@ -313,6 +316,105 @@ namespace PatientAppointmentManager
             var gradient = panel.Background as System.Windows.Media.GradientBrush;
             if (gradient != null && gradient.GradientStops.Count > 0)
                 panel.Background = new System.Windows.Media.SolidColorBrush(gradient.GradientStops[0].Color);
+        }
+
+        private void InitializeSupabasePanel()
+        {
+            var options = SupabaseOptions.Load();
+            if (SupabaseUrlBox != null) SupabaseUrlBox.Text = options.ProjectUrl ?? "";
+            if (SupabaseKeyBox != null) SupabaseKeyBox.Text = options.PublishableKey ?? "";
+
+            var session = new CloudSessionStore().Load();
+            if (CloudAuthStatusText != null)
+            {
+                if (!options.IsConfigured)
+                    CloudAuthStatusText.Text = "Chưa cấu hình máy chủ Supabase.";
+                else if (session != null)
+                    CloudAuthStatusText.Text = "Đã lưu phiên cho " +
+                        (string.IsNullOrWhiteSpace(session.Email) ? "tài khoản Supabase" : session.Email) +
+                        ". Phiên sẽ được xác thực lại khi kết nối máy chủ.";
+                else
+                    CloudAuthStatusText.Text = "Đã có cấu hình máy chủ. Chưa đăng nhập.";
+            }
+        }
+
+        private void SaveSupabaseConfig_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var options = new SupabaseOptions
+                {
+                    ProjectUrl = SupabaseUrlBox.Text.Trim(),
+                    PublishableKey = SupabaseKeyBox.Text.Trim()
+                };
+                options.Save();
+                CloudAuthStatusText.Text = "Đã lưu cấu hình Supabase trên máy này.";
+            }
+            catch
+            {
+                CloudAuthStatusText.Text = "Cấu hình chưa hợp lệ. Kiểm tra Project URL và publishable key.";
+            }
+        }
+
+        private async void SupabaseSignIn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var options = new SupabaseOptions
+                {
+                    ProjectUrl = SupabaseUrlBox.Text.Trim(),
+                    PublishableKey = SupabaseKeyBox.Text.Trim()
+                };
+                options.Save();
+
+                string email = SupabaseEmailBox.Text.Trim();
+                string password = SupabasePasswordBox.Password;
+                if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
+                {
+                    CloudAuthStatusText.Text = "Vui lòng nhập email và mật khẩu.";
+                    return;
+                }
+
+                using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+                {
+                    var session = await auth.SignInWithPasswordAsync(
+                        email, password, CancellationToken.None);
+                    SupabasePasswordBox.Clear();
+                    CloudAuthStatusText.Text = "Đăng nhập Supabase thành công: " +
+                        (string.IsNullOrWhiteSpace(session.Email) ? email : session.Email) +
+                        ". Phiên đã được mã hóa và lưu cho tài khoản Windows hiện tại.";
+                }
+            }
+            catch (Exception)
+            {
+                SupabasePasswordBox.Clear();
+                CloudAuthStatusText.Text = "Đăng nhập thất bại. Kiểm tra cấu hình, tài khoản và kết nối mạng.";
+            }
+        }
+
+        private async void SupabaseSignOut_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var options = SupabaseOptions.Load();
+                if (!options.IsConfigured)
+                {
+                    new CloudSessionStore().Clear();
+                    CloudAuthStatusText.Text = "Đã xóa phiên đăng nhập lưu trên máy.";
+                    return;
+                }
+
+                using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+                {
+                    await auth.SignOutAsync(CancellationToken.None);
+                }
+                CloudAuthStatusText.Text = "Đã đăng xuất Supabase và xóa phiên lưu trên máy.";
+            }
+            catch (Exception)
+            {
+                // SignOutAsync clears the local session even if the network request fails.
+                CloudAuthStatusText.Text = "Đã xóa phiên cục bộ. Máy chủ có thể chưa nhận được yêu cầu thu hồi phiên.";
+            }
         }
 
         private void SaveSettings_Click(object sender, RoutedEventArgs e)
