@@ -7,6 +7,7 @@ on:
     branches:
       - feature/v0.2-cefsharp-browser
       - feature/restore-merge
+      - feature/internet-multimachine
 
 jobs:
   build:
