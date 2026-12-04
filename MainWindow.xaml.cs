@@ -492,7 +492,7 @@ namespace PatientAppointmentManager
                 var options = new SupabaseOptions
                 {
                     ProjectUrl = SupabaseUrlBox.Text.Trim(),
-                    PublishableKey = SupabaseKeyBox.Text.Trim()
+                    PublishableKey = SupabaseKeyBox.Password.Trim()
                 };
                 options.Save();
 
