@@ -31,6 +31,15 @@ Mã BN và tên BN vẫn phải được bảo vệ như dữ liệu cá nhân c
 
 Các bảng SavedLogins, BrowserHistory và dữ liệu cấu hình trình duyệt tiếp tục chỉ nằm trên máy; không được đưa vào Supabase.
 
+## Quy tắc nhận diện lịch trùng đã chốt
+Một lịch chỉ được xem là trùng khi **đồng thời trùng chính xác Mã bệnh nhân (PatientCode) và Mã phiếu chỉ định (ExamCode)** trong cùng tổ chức.
+- Cùng mã BN nhưng khác mã phiếu chỉ định: được phép tạo lịch mới.
+- Chỉ xét lịch đang hoạt động (status = `Đã hẹn`, chưa xóa mềm). Lịch đã trả hoặc đã xóa mềm không chặn việc tạo lịch mới.
+- Nếu thiếu một trong hai mã, máy chủ không thể xác định khóa trùng đáng tin cậy; client phải kiểm tra đủ hai mã trước khi cho tạo lịch Internet.
+- Kiểm tra trùng nghiệp vụ ở giao diện vẫn chỉ chạy khi người dùng bấm **Quét danh sách**. Không tự động so trùng khi quét riêng từng bệnh nhân.
+- RPC tạo lịch và unique partial index trên máy chủ là lớp bảo vệ cuối cùng, ngăn hai máy cùng tạo một cặp mã trùng đồng thời.
+- Khi máy chủ trả `result = duplicate`, client phải hiển thị lịch hiện có và không được coi đó là tạo lịch thành công.
+
 ## Các điểm gọi dữ liệu cần thay thế
 - Khởi tạo: Database.Initialize().
 - Tra cứu trùng và tìm lịch: HasActiveAppointment, FindActiveAppointment, FindLatestAppointment.
@@ -44,8 +53,8 @@ Những luồng backup/restore/merge hiện thao tác trực tiếp trên SQLite
 
 ## Các vấn đề phải xử lý trước khi kết nối dữ liệu thật
 1. **Khóa định danh:** SQLite dùng INTEGER Id, Supabase dùng UUID. Cần ánh xạ ổn định, không dựa vào thứ tự dòng hoặc mã BN đơn lẻ.
-2. **Phân quyền:** migration hiện tại dùng chung can_manage_appointments cho scheduler và returner. Cần tách quyền tạo/đổi, trả hẹn và quản trị/xóa; viewer chỉ đọc.
-3. **Xóa:** không cho client xóa vật lý. Chuyển sang soft-delete có quyền admin, ghi audit và kiểm tra row version.
+2. **Phân quyền:** RPC đã tách quyền tạo/đổi (admin/scheduler), trả hẹn (admin/returner), xóa mềm/khôi phục (admin); viewer chỉ đọc. Cần kiểm thử RLS và quyền thực tế trên dự án Supabase thử nghiệm.
+3. **Xóa:** không cho client xóa vật lý. Dùng soft-delete có quyền admin, ghi audit và kiểm tra row version.
 4. **Audit:** thao tác dữ liệu và audit phải nằm trong cùng transaction phía máy chủ; không để client tự tạo lịch sử rời rạc.
 5. **Chống ghi đè:** đổi/trả phải cập nhật có điều kiện theo row_version và trạng thái hiện tại. Một trong hai máy thao tác sau phải nhận xung đột rõ ràng.
 6. **Chống gửi lặp:** các thao tác ghi cần idempotency key để tránh tạo hai lịch khi timeout/retry.
@@ -55,10 +64,10 @@ Những luồng backup/restore/merge hiện thao tác trực tiếp trên SQLite
 ## Trình tự kỹ thuật
 1. Tạo model/API DTO và repository cloud tách khỏi UI; chưa đổi nguồn dữ liệu ở bước này.
 2. Bổ sung Supabase Auth, quản lý phiên an toàn và kiểm tra kết nối.
-3. Hoàn thiện migration/RLS/quyền/transaction/idempotency.
+3. Hoàn thiện migration/RLS/quyền/transaction/idempotency và kiểm tra trùng.
 4. Thêm cache SQLite có ánh xạ UUID và đồng bộ một chiều từ máy chủ.
 5. Chuyển từng thao tác đọc/ghi sang repository cloud, giữ nguyên quy tắc nghiệp vụ hiện tại.
 6. Kiểm thử hai máy, sau đó mới thử tải và mở rộng 6–10 máy.
 
 ## Trạng thái
-Đây là tài liệu phân tích và mapping. Chưa có kết nối Supabase trong WPF, chưa thay đổi dữ liệu thật, chưa chạy import và chưa xác nhận build bản Internet.
+Đây là tài liệu phân tích và mapping. Migration SQL 001–006 đã được viết trong nhánh Internet nhưng chưa chạy trên Supabase. Chưa có kết nối Supabase trong WPF, chưa thay đổi dữ liệu thật, chưa chạy import và chưa xác nhận build bản Internet.
