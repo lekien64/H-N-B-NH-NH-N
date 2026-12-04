@@ -40,3 +40,8 @@ The publishable key is a client key, not an authorization mechanism. Supabase Au
 10. Verify the duplicate RPC response for exact patient_code + exam_code matches, and verify same patient_code with a different exam_code succeeds.
 
 Do not use real patient information during this phase. Never distribute a service_role key, database password, or secret API key with the desktop application.
+
+## Build and integration status
+The Supabase Auth UI, DPAPI session store, membership lookup client, and appointment RPC client have been added to the Internet branch. The RPC client is infrastructure only; appointment screens still use the existing SQLite code until the cloud read/cache layer and online-only write gate are implemented.
+
+A new GitHub Actions run has not yet been observed for these latest commits. Before using the branch, manually run **Actions → Build SoHenBN → Run workflow** with branch `feature/internet-multimachine`, then inspect the build result. A successful compile alone does not verify Supabase connectivity or SQL behavior.
