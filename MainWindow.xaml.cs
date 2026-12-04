@@ -923,7 +923,7 @@ namespace PatientAppointmentManager
                 // bảng đang tải dở và tạm thời mới có một dòng.
                 if (_singlePatientStablePolls < 2) return;
 
-                var appointment = Database.FindActiveAppointment(patient, receipt);
+                var appointment = Database.FindActiveAppointment(patient, receipt, _selectedCloudOrganizationId);
                 if (appointment == null) return;
 
                 var row = new HospitalScanRow
@@ -1536,7 +1536,7 @@ namespace PatientAppointmentManager
                     string receipt = GetScanValue(d, "receiptCode");
                     string patient = GetScanValue(d, "patientCode");
                     if (string.IsNullOrWhiteSpace(receipt) || string.IsNullOrWhiteSpace(patient)) continue;
-                    var match = Database.FindLatestAppointment(patient, receipt);
+                    var match = Database.FindLatestAppointment(patient, receipt, _selectedCloudOrganizationId);
                     var r = new HospitalScanRow { ReceiptCode=receipt, PatientCode=patient,
                         PatientName=GetScanValue(d,"patientName"), Age=GetScanValue(d,"age"), Department=GetScanValue(d,"department"),
                         InjectionStatus=DetectInjectionStatus(GetScanValue(d,"serviceName")), OrderedAt=GetScanValue(d,"orderedAt"), ServiceName=GetScanValue(d,"serviceName"), Room=GetScanValue(d,"room") };
@@ -1564,7 +1564,7 @@ namespace PatientAppointmentManager
                     // Nếu chưa có lịch hoặc lịch cũ đã trả hẹn, giữ nguyên cửa sổ kết quả
                     // như các phiên bản trước để người dùng tiếp tục thao tác theo quy trình cũ.
                     var activeAppointment = Database.FindActiveAppointment(
-                        duplicate.PatientCode, duplicate.ReceiptCode);
+                        duplicate.PatientCode, duplicate.ReceiptCode, _selectedCloudOrganizationId);
 
                     if (activeAppointment != null)
                     {
@@ -1631,7 +1631,7 @@ namespace PatientAppointmentManager
                 var selected=grid.SelectedItem as HospitalScanRow ?? (rows.Count == 1 ? rows[0] : null);
                 if(selected==null || selected.ExistingAppointmentId<=0 || selected.Status=="ĐÃ TRẢ HẸN") { ShowAppMessage(window,"Chỉ bệnh nhân đang có lịch hẹn mới được đổi lịch."); return; }
                 if (await ChangeAppointmentFromScan(selected, window)) {
-                    var updated=Database.FindActiveAppointment(selected.PatientCode,selected.ReceiptCode);
+                    var updated=Database.FindActiveAppointment(selected.PatientCode,selected.ReceiptCode,_selectedCloudOrganizationId);
                     if(updated!=null){selected.ExistingAppointmentDate=updated.AppointmentDate.ToString("dd/MM/yyyy");selected.ExistingShift=updated.Shift;}
                     LoadAppointments(); window.Close();
                 }
@@ -2124,6 +2124,13 @@ namespace PatientAppointmentManager
 
         private void LoadAppointments()
         {
+            if (string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+            {
+                if (AppointmentsGrid != null) AppointmentsGrid.ItemsSource = null;
+                ResetAppointmentCounters();
+                return;
+            }
+
             DateTime from = FromDatePicker.SelectedDate ?? DateTime.Today;
             DateTime to = ToDatePicker.SelectedDate ?? from;
 
@@ -2147,7 +2154,7 @@ namespace PatientAppointmentManager
                 // Bộ đếm luôn dựa trên toàn bộ lịch trong khoảng ngày/buổi,
                 // không bị ảnh hưởng bởi bộ lọc tiêm hoặc tùy chọn ẩn lịch đã trả.
                 DataTable allData = Database.GetAppointments(
-                    from.Date, to.Date, shift, true, "Tất cả");
+                    from.Date, to.Date, shift, true, "Tất cả", _selectedCloudOrganizationId);
 
                 int totalCount = allData.Rows.Count;
                 int totalInjectionCount = 0;
@@ -2191,7 +2198,8 @@ namespace PatientAppointmentManager
                     to.Date,
                     shift,
                     IncludeReturnedCheck.IsChecked == true,
-                    injectionFilter);
+                    injectionFilter,
+                    _selectedCloudOrganizationId);
 
                 ConfigureAppointmentsGrid(visibleData);
                 AppointmentsGrid.ItemsSource = visibleData.DefaultView;
