@@ -179,12 +179,17 @@ begin
     end;
   end loop;
 
-  update public.legacy_import_batches
-     set inserted_count=inserted_count+v_inserted,
-         skipped_count=skipped_count+v_skipped,
-         conflict_count=conflict_count+v_conflicts+v_invalid,
-         finished_at=case when v_count < 100 then now() else finished_at end
-   where id=v_batch.id;
+  -- Recompute from the idempotent per-source ledger. Retrying a batch must
+  -- never inflate cumulative counters.
+  update public.legacy_import_batches b
+     set inserted_count = (select count(*) from public.legacy_import_batch_items i
+                            where i.batch_id=b.id and i.outcome='inserted'),
+         skipped_count = (select count(*) from public.legacy_import_batch_items i
+                           where i.batch_id=b.id and i.outcome='already_imported'),
+         conflict_count = (select count(*) from public.legacy_import_batch_items i
+                            where i.batch_id=b.id and i.outcome in ('duplicate_conflict','invalid')),
+         finished_at = now()
+   where b.id=v_batch.id;
 
   return jsonb_build_object(
     'batch_id',v_batch.id,'source_count',v_count,'inserted',v_inserted,
