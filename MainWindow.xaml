@@ -362,6 +362,11 @@
          <Button Content="Đăng nhập máy chủ" Width="160" Height="34" Margin="0,0,8,8" Click="SupabaseSignIn_Click"/>
          <Button Content="Đăng xuất" Width="110" Height="34" Margin="0,0,8,8" Click="SupabaseSignOut_Click"/>
         </WrapPanel>
+        <TextBlock Text="Tổ chức đang làm việc" FontWeight="SemiBold" Margin="0,4,0,2"/>
+        <ComboBox x:Name="CloudOrganizationBox" Height="34" Margin="0,2,0,8"
+                  DisplayMemberPath="OrganizationId" SelectedValuePath="OrganizationId"/>
+        <Button Content="Tải dữ liệu tổ chức" Width="170" Height="34"
+                HorizontalAlignment="Left" Margin="0,0,0,8" Click="CloudSync_Click"/>
         <TextBlock x:Name="CloudAuthStatusText" Text="Chưa cấu hình máy chủ." Foreground="#637780" TextWrapping="Wrap" Margin="0,4,0,0"/>
        </StackPanel>
       </Border>
