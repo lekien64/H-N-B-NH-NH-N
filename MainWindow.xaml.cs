@@ -904,77 +904,28 @@ namespace PatientAppointmentManager
 
         private void ExecuteBulkDelete(DateTime? from, DateTime? to, bool returnedOnly, string description)
         {
-            ShowAppMessage("Chức năng xóa nhiều lịch đang được khóa trong nhánh Internet. Cần chuyển sang RPC xóa mềm có kiểm tra quyền quản trị trước khi sử dụng.");
-            return;
-            try
-            {
-                int count = Database.CountAppointments(from, to, returnedOnly);
-                if (count == 0)
-                {
-                    ShowAppMessage("Không có lịch hẹn phù hợp để xóa.");
-                    return;
-                }
-
-                string detail = description + "\nSố lịch sẽ xóa: " + count +
-                    "\n\nPhần mềm sẽ sao lưu dữ liệu trước khi xóa. Bạn có chắc chắn?";
-                if (ShowAppMessage(detail, "Xác nhận xóa lịch",
-                    MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                    return;
-
-                string backup = Database.BackupDatabase();
-                int deleted = Database.DeleteAppointments(from, to, returnedOnly);
-                LoadAppointments();
-                ShowAppMessage("Đã xóa " + deleted + " lịch hẹn.\nBản sao lưu:\n" + backup);
-            }
-            catch (Exception ex) { ShowAppMessage("Không thể xóa lịch:\n" + ex.Message, "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error); }
+            ShowAppMessage("Chức năng xóa nhiều lịch đang được khóa trong nhánh Internet. Cần hoàn thiện RPC xóa mềm theo từng lịch và kiểm tra quyền quản trị trước khi sử dụng.");
         }
 
         private void DeleteAppointmentsByDate_Click(object sender, RoutedEventArgs e)
         {
-            if (!DeleteFromDatePicker.SelectedDate.HasValue || !DeleteToDatePicker.SelectedDate.HasValue)
-            {
-                ShowAppMessage("Hãy chọn đầy đủ ngày bắt đầu và ngày kết thúc.");
-                return;
-            }
-            DateTime from = DeleteFromDatePicker.SelectedDate.Value.Date;
-            DateTime to = DeleteToDatePicker.SelectedDate.Value.Date;
-            if (to < from) { ShowAppMessage("Ngày kết thúc phải bằng hoặc sau ngày bắt đầu."); return; }
-            ExecuteBulkDelete(from, to, false, "Xóa lịch hẹn từ " + from.ToString("dd/MM/yyyy") + " đến " + to.ToString("dd/MM/yyyy"));
+            ExecuteBulkDelete(DeleteFromDatePicker.SelectedDate, DeleteToDatePicker.SelectedDate,
+                false, "Xóa lịch theo khoảng ngày");
         }
 
         private void DeleteReturnedAppointments_Click(object sender, RoutedEventArgs e)
         {
-            ExecuteBulkDelete(null, null, true, "Xóa tất cả lịch đã trả hẹn");
+            ExecuteBulkDelete(null, null, true, "Xóa lịch đã trả hẹn");
         }
 
         private void DeleteAllAppointments_Click(object sender, RoutedEventArgs e)
         {
-            ExecuteBulkDelete(null, null, false, "XÓA TOÀN BỘ LỊCH HẸN");
+            ExecuteBulkDelete(null, null, false, "Xóa toàn bộ lịch");
         }
 
         private void DeleteSelectedAppointment_Click(object sender, RoutedEventArgs e)
         {
             ShowAppMessage("Chức năng xóa lịch đang được khóa trong nhánh Internet. Cần chuyển sang RPC xóa mềm có kiểm tra quyền quản trị trước khi sử dụng.");
-            return;
-            var view = AppointmentsGrid.SelectedItem as DataRowView;
-            if (view == null) { ShowAppMessage("Hãy chọn một lịch hẹn cần xóa."); return; }
-
-            long id = Convert.ToInt64(view["Id"]);
-            string name = Convert.ToString(view["Tên bệnh nhân"]);
-            string code = Convert.ToString(view["Mã BN"]);
-            if (ShowAppMessage("Xóa lịch hẹn của:\n" + name + "\nMã BN: " + code +
-                "\n\nHồ sơ bệnh nhân không bị xóa. Phần mềm sẽ sao lưu trước.",
-                "Xác nhận xóa lịch", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                return;
-
-            try
-            {
-                string backup = Database.BackupDatabase();
-                int deleted = Database.DeleteAppointment(id);
-                LoadAppointments();
-                ShowAppMessage(deleted > 0 ? "Đã xóa lịch hẹn.\nBản sao lưu:\n" + backup : "Lịch hẹn không còn tồn tại.");
-            }
-            catch (Exception ex) { ShowAppMessage("Không thể xóa lịch:\n" + ex.Message, "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
 
         private void SettingsTab_Click(object sender, RoutedEventArgs e) => ShowView("settings");
