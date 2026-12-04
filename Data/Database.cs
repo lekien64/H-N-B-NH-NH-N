@@ -398,7 +398,7 @@ AND Status = 'Đã hẹn'";
             }
         }
 
-        public static Appointment FindActiveAppointment(string patientCode, string receiptCode)
+        public static Appointment FindActiveAppointment(string patientCode, string receiptCode, string cloudOrganizationId = null)
         {
             using (var c = new SQLiteConnection(ConnectionString))
             {
@@ -431,7 +431,7 @@ FROM Appointments WHERE PatientCode=@p AND ExamCode=@e AND Status='Đã hẹn' O
             }
         }
 
-        public static Appointment FindLatestAppointment(string patientCode, string receiptCode)
+        public static Appointment FindLatestAppointment(string patientCode, string receiptCode, string cloudOrganizationId = null)
         {
             using (var c = new SQLiteConnection(ConnectionString))
             {
@@ -545,7 +545,8 @@ VALUES
             DateTime to,
             string shift,
             bool includeReturned,
-            string injectionFilter)
+            string injectionFilter,
+            string cloudOrganizationId = null)
         {
             var table = new DataTable();
 
@@ -575,6 +576,11 @@ SELECT
 FROM Appointments
 WHERE date(AppointmentDate) >= date(@from)
 AND date(AppointmentDate) <= date(@to)";
+                    if (!string.IsNullOrWhiteSpace(cloudOrganizationId))
+                    {
+                        sql += " AND CloudOrganizationId = @cloudOrg";
+                        cmd.Parameters.AddWithValue("@cloudOrg", cloudOrganizationId);
+                    }
 
                     if (!string.IsNullOrWhiteSpace(shift) && shift != "Cả ngày")
                     {
