@@ -31,17 +31,19 @@ namespace PatientAppointmentManager.Cloud
 
         public async Task<CloudAppointmentWriteResult> CreateAsync(
             string organizationId,
+            Guid requestId,
             Appointment appointment,
             CancellationToken cancellationToken)
         {
             ThrowIfDisposed();
             Guid orgId = ParseOrganizationId(organizationId);
+            ValidateRequestId(requestId);
             if (appointment == null) throw new ArgumentNullException(nameof(appointment));
 
-            // A new request ID is generated once for this user action. If retry
-            // support is added, the same ID must be retained for every retry.
+            // The caller owns the idempotency key and must reuse it for retries
+            // of this same user action.
             CloudAppointmentWriteResult result = await _commands.CreateAsync(
-                orgId, Guid.NewGuid(), appointment, cancellationToken).ConfigureAwait(false);
+                orgId, requestId, appointment, cancellationToken).ConfigureAwait(false);
 
             // Both a successful create and a duplicate response must be reconciled
             // against the server snapshot before the UI treats the cache as current.
@@ -52,18 +54,20 @@ namespace PatientAppointmentManager.Cloud
 
         public async Task<CloudAppointmentWriteResult> RescheduleAsync(
             string organizationId,
+            Guid requestId,
             long localAppointmentId,
             DateTime appointmentDate,
             string shift,
             CancellationToken cancellationToken)
         {
             ThrowIfDisposed();
+            ValidateRequestId(requestId);
             CloudAppointmentIdentity identity = RequireIdentity(
                 organizationId, localAppointmentId);
 
             CloudAppointmentWriteResult result = await _commands.RescheduleAsync(
                 Guid.Parse(identity.OrganizationId),
-                Guid.NewGuid(),
+                requestId,
                 Guid.Parse(identity.CloudId),
                 identity.RowVersion,
                 appointmentDate,
@@ -77,16 +81,18 @@ namespace PatientAppointmentManager.Cloud
 
         public async Task<CloudAppointmentWriteResult> ReturnAsync(
             string organizationId,
+            Guid requestId,
             long localAppointmentId,
             CancellationToken cancellationToken)
         {
             ThrowIfDisposed();
+            ValidateRequestId(requestId);
             CloudAppointmentIdentity identity = RequireIdentity(
                 organizationId, localAppointmentId);
 
             CloudAppointmentWriteResult result = await _commands.ReturnAsync(
                 Guid.Parse(identity.OrganizationId),
-                Guid.NewGuid(),
+                requestId,
                 Guid.Parse(identity.CloudId),
                 identity.RowVersion,
                 cancellationToken).ConfigureAwait(false);
@@ -115,6 +121,12 @@ namespace PatientAppointmentManager.Cloud
                     "Thiếu phiên bản dữ liệu máy chủ. Hãy tải lại danh sách trước khi thao tác.");
 
             return identity;
+        }
+
+        private static void ValidateRequestId(Guid requestId)
+        {
+            if (requestId == Guid.Empty)
+                throw new ArgumentException("Thiếu mã yêu cầu idempotency.", nameof(requestId));
         }
 
         private static Guid ParseOrganizationId(string organizationId)
