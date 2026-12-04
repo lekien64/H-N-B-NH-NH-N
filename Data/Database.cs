@@ -187,12 +187,15 @@ CREATE TABLE IF NOT EXISTS AuditLog(
                 c.Open();
                 using (var tx = c.BeginTransaction())
                 {
+                    var seenCloudIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (CloudAppointmentRecord a in records)
                     {
                         if (a == null || string.IsNullOrWhiteSpace(a.CloudId))
                             throw new InvalidOperationException("Bản ghi cloud thiếu ID ổn định.");
                         if (!string.Equals(a.OrganizationId, organizationId, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidOperationException("Snapshot chứa lịch ngoài tổ chức đang chọn.");
+                        if (!seenCloudIds.Add(a.CloudId))
+                            throw new InvalidOperationException("Snapshot chứa ID lịch trùng lặp.");
 
                         long? localId = null;
                         using (var find = c.CreateCommand())
@@ -251,6 +254,42 @@ VALUES
                             cmd.ExecuteNonQuery();
                         }
                     }
+
+                    // The server response is a complete, paginated snapshot for this
+                    // organization. Remove only cloud-mapped rows in this organization
+                    // that are absent from the snapshot (for example soft-deleted rows).
+                    // Legacy/local rows and rows belonging to other organizations remain untouched.
+                    var staleLocalIds = new List<long>();
+                    using (var findStale = c.CreateCommand())
+                    {
+                        findStale.Transaction = tx;
+                        findStale.CommandText = @"
+SELECT Id, CloudId FROM Appointments
+WHERE CloudOrganizationId=@org AND CloudId IS NOT NULL";
+                        findStale.Parameters.AddWithValue("@org", organizationId);
+                        using (var reader = findStale.ExecuteReader())
+                        {
+                            while (reader.Read())
+                            {
+                                string cloudId = Convert.ToString(reader["CloudId"]);
+                                if (!seenCloudIds.Contains(cloudId))
+                                    staleLocalIds.Add(Convert.ToInt64(reader["Id"], CultureInfo.InvariantCulture));
+                            }
+                        }
+                    }
+
+                    foreach (long staleId in staleLocalIds)
+                    {
+                        using (var remove = c.CreateCommand())
+                        {
+                            remove.Transaction = tx;
+                            remove.CommandText = "DELETE FROM Appointments WHERE Id=@id AND CloudOrganizationId=@org AND CloudId IS NOT NULL";
+                            remove.Parameters.AddWithValue("@id", staleId);
+                            remove.Parameters.AddWithValue("@org", organizationId);
+                            remove.ExecuteNonQuery();
+                        }
+                    }
+
                     tx.Commit();
                 }
             }
