@@ -1656,7 +1656,7 @@ namespace PatientAppointmentManager
                 if (await CreateAppointmentFromScan(selected, window)) {
                     _singlePatientNoticesShown.Add((selected.PatientCode ?? "").Trim() + "|" + (selected.ReceiptCode ?? "").Trim());
                     selected.Status="ĐÃ CÓ LỊCH";
-                    var match=Database.FindActiveAppointment(selected.PatientCode,selected.ReceiptCode);
+                    var match=Database.FindActiveAppointment(selected.PatientCode,selected.ReceiptCode,_selectedCloudOrganizationId);
                     if(match!=null){selected.ExistingAppointmentId=match.Id;selected.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy");selected.ExistingShift=match.Shift;}
                     grid.Items.Refresh(); LoadAppointments();
                     window.Close();
