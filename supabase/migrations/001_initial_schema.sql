@@ -13,7 +13,7 @@ create table if not exists public.organizations (
 create table if not exists public.organization_members (
     organization_id uuid not null references public.organizations(id) on delete cascade,
     user_id uuid not null references auth.users(id) on delete cascade,
-    role text not null default 'staff' check (role in ('admin', 'scheduler', 'returner', 'viewer')),
+    role text not null default 'viewer' check (role in ('admin', 'scheduler', 'returner', 'viewer')),
     created_at timestamptz not null default now(),
     primary key (organization_id, user_id)
 );
