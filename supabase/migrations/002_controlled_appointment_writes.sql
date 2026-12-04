@@ -53,7 +53,8 @@ begin
   if p_request_id is null then raise exception 'request_id_required'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_organization_id::text || ':' || p_request_id::text, 0));
   select response into v_existing from public.appointment_requests
-   where organization_id=p_organization_id and request_id=p_request_id;
+   where organization_id=p_organization_id and request_id=p_request_id
+     and actor_user_id=auth.uid() and action='create';
   if found then return v_existing; end if;
   insert into public.appointments(
     organization_id, patient_code, patient_name, department, exam_code,
@@ -85,9 +86,11 @@ begin
   if auth.uid() is null or not public.has_org_role(p_organization_id, array['admin','scheduler']) then
     raise exception 'permission_denied' using errcode = '42501';
   end if;
+  if p_request_id is null then raise exception 'request_id_required'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_organization_id::text || ':' || p_request_id::text, 0));
   select response into v_existing from public.appointment_requests
-   where organization_id=p_organization_id and request_id=p_request_id;
+   where organization_id=p_organization_id and request_id=p_request_id
+     and actor_user_id=auth.uid() and action='reschedule';
   if found then return v_existing; end if;
   update public.appointments set appointment_date=p_appointment_date, shift=coalesce(p_shift,''), updated_by=auth.uid()
    where id=p_appointment_id and organization_id=p_organization_id and deleted_at is null
@@ -114,9 +117,11 @@ begin
   if auth.uid() is null or not public.has_org_role(p_organization_id, array['admin','returner']) then
     raise exception 'permission_denied' using errcode = '42501';
   end if;
+  if p_request_id is null then raise exception 'request_id_required'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_organization_id::text || ':' || p_request_id::text, 0));
   select response into v_existing from public.appointment_requests
-   where organization_id=p_organization_id and request_id=p_request_id;
+   where organization_id=p_organization_id and request_id=p_request_id
+     and actor_user_id=auth.uid() and action='return';
   if found then return v_existing; end if;
   update public.appointments set status='Đã trả lịch', returned_at=now(), updated_by=auth.uid()
    where id=p_appointment_id and organization_id=p_organization_id and deleted_at is null
@@ -143,9 +148,11 @@ begin
   if auth.uid() is null or not public.has_org_role(p_organization_id, array['admin']) then
     raise exception 'permission_denied' using errcode = '42501';
   end if;
+  if p_request_id is null then raise exception 'request_id_required'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_organization_id::text || ':' || p_request_id::text, 0));
   select response into v_existing from public.appointment_requests
-   where organization_id=p_organization_id and request_id=p_request_id;
+   where organization_id=p_organization_id and request_id=p_request_id
+     and actor_user_id=auth.uid() and action='soft_delete';
   if found then return v_existing; end if;
   update public.appointments set deleted_at=now(), updated_by=auth.uid()
    where id=p_appointment_id and organization_id=p_organization_id and deleted_at is null
