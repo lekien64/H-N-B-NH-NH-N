@@ -2426,8 +2426,6 @@ namespace PatientAppointmentManager
 
                 // Khi có từ khóa tìm kiếm, bỏ giới hạn ngày để tìm trên toàn bộ lịch hẹn.
                 // Các bộ lọc buổi, trạng thái trả hẹn và loại tiêm vẫn được giữ nguyên.
-                bool searchingAllDates = !string.IsNullOrWhiteSpace(
-                    AppointmentSearchBox == null ? "" : AppointmentSearchBox.Text.Trim());
                 DateTime visibleFrom = searchingAllDates ? new DateTime(1, 1, 1) : from.Date;
                 DateTime visibleTo = searchingAllDates ? new DateTime(9999, 12, 31) : to.Date;
 
