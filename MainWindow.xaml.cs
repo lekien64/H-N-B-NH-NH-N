@@ -763,6 +763,17 @@ namespace PatientAppointmentManager
                     _selectedCloudOrganizationId, Guid.NewGuid(), appointment, CancellationToken.None);
         }
 
+        private async Task<CloudAppointmentWriteResult> ExecuteCloudSoftDeleteAsync(long localId)
+        {
+            if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+                throw new InvalidOperationException("Chưa tải dữ liệu tổ chức từ máy chủ.");
+            var options = SupabaseOptions.Load();
+            using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+            using (var commands = new CloudAppointmentCommandService(options, auth))
+                return await commands.SoftDeleteAsync(
+                    _selectedCloudOrganizationId, Guid.NewGuid(), localId, CancellationToken.None);
+        }
+
         private void ExecuteBulkDelete(DateTime? from, DateTime? to, bool returnedOnly, string description)
         {
             ShowAppMessage("Chức năng xóa nhiều lịch đang được khóa trong nhánh Internet. Cần hoàn thiện RPC xóa mềm theo từng lịch và kiểm tra quyền quản trị trước khi sử dụng.");
@@ -784,9 +795,33 @@ namespace PatientAppointmentManager
             ExecuteBulkDelete(null, null, false, "Xóa toàn bộ lịch");
         }
 
-        private void DeleteSelectedAppointment_Click(object sender, RoutedEventArgs e)
+        private async void DeleteSelectedAppointment_Click(object sender, RoutedEventArgs e)
         {
-            ShowAppMessage("Chức năng xóa lịch đang được khóa trong nhánh Internet. Cần chuyển sang RPC xóa mềm có kiểm tra quyền quản trị trước khi sử dụng.");
+            var view = AppointmentsGrid.SelectedItem as DataRowView;
+            if (view == null)
+            {
+                ShowAppMessage("Hãy chọn một lịch hẹn cần xóa.");
+                return;
+            }
+
+            long id = Convert.ToInt64(view["Id"]);
+            string name = Convert.ToString(view["Tên bệnh nhân"]);
+            string code = Convert.ToString(view["Mã BN"]);
+            if (ShowAppMessage("Xóa mềm lịch hẹn của:\n" + name + "\nMã BN: " + code +
+                "\n\nLịch sẽ được ẩn khỏi danh sách thường. Chỉ quản trị viên tổ chức mới có quyền thực hiện.",
+                "Xác nhận xóa lịch", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+
+            try
+            {
+                await ExecuteCloudSoftDeleteAsync(id);
+                LoadAppointments();
+                ShowAppMessage("Đã xóa mềm lịch trên máy chủ. Lịch không còn hiển thị trong danh sách thường.");
+            }
+            catch (Exception ex)
+            {
+                ShowAppMessage("Không thể xóa lịch trên máy chủ. Có thể tài khoản chưa có quyền quản trị hoặc dữ liệu đã thay đổi.\n\n" + ex.Message);
+            }
         }
 
         private void SettingsTab_Click(object sender, RoutedEventArgs e) => ShowView("settings");
