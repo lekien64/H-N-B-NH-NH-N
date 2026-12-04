@@ -867,8 +867,45 @@ namespace PatientAppointmentManager
             catch (Exception ex) { ShowAppMessage("Không mở được thư mục dữ liệu:\n" + ex.Message); }
         }
 
+        private async Task<CloudAppointmentWriteResult> ExecuteCloudReturnAsync(long localId)
+        {
+            if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+                throw new InvalidOperationException("Chưa tải dữ liệu tổ chức từ máy chủ.");
+            var options = SupabaseOptions.Load();
+            using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+            using (var commands = new CloudAppointmentCommandService(options, auth))
+                return await commands.ReturnAsync(
+                    _selectedCloudOrganizationId, Guid.NewGuid(), localId, CancellationToken.None);
+        }
+
+        private async Task<CloudAppointmentWriteResult> ExecuteCloudRescheduleAsync(
+            long localId, DateTime date, string shift)
+        {
+            if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+                throw new InvalidOperationException("Chưa tải dữ liệu tổ chức từ máy chủ.");
+            var options = SupabaseOptions.Load();
+            using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+            using (var commands = new CloudAppointmentCommandService(options, auth))
+                return await commands.RescheduleAsync(
+                    _selectedCloudOrganizationId, Guid.NewGuid(), localId,
+                    date.Date, shift, CancellationToken.None);
+        }
+
+        private async Task<CloudAppointmentWriteResult> ExecuteCloudCreateAsync(Appointment appointment)
+        {
+            if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+                throw new InvalidOperationException("Chưa tải dữ liệu tổ chức từ máy chủ.");
+            var options = SupabaseOptions.Load();
+            using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+            using (var commands = new CloudAppointmentCommandService(options, auth))
+                return await commands.CreateAsync(
+                    _selectedCloudOrganizationId, Guid.NewGuid(), appointment, CancellationToken.None);
+        }
+
         private void ExecuteBulkDelete(DateTime? from, DateTime? to, bool returnedOnly, string description)
         {
+            ShowAppMessage("Chức năng xóa nhiều lịch đang được khóa trong nhánh Internet. Cần chuyển sang RPC xóa mềm có kiểm tra quyền quản trị trước khi sử dụng.");
+            return;
             try
             {
                 int count = Database.CountAppointments(from, to, returnedOnly);
@@ -917,6 +954,8 @@ namespace PatientAppointmentManager
 
         private void DeleteSelectedAppointment_Click(object sender, RoutedEventArgs e)
         {
+            ShowAppMessage("Chức năng xóa lịch đang được khóa trong nhánh Internet. Cần chuyển sang RPC xóa mềm có kiểm tra quyền quản trị trước khi sử dụng.");
+            return;
             var view = AppointmentsGrid.SelectedItem as DataRowView;
             if (view == null) { ShowAppMessage("Hãy chọn một lịch hẹn cần xóa."); return; }
 
@@ -1634,19 +1673,19 @@ namespace PatientAppointmentManager
                 b.BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(190, 220, 220));
             };
             var returnButton = new Button { Content = "Trả hẹn" }; styleButton(returnButton);
-            returnButton.Click += (s, e) =>
+            returnButton.Click += async (s, e) =>
             {
-                try { Database.Return(saved.Id); LoadAppointments(); dialog.DialogResult = true; dialog.Close(); }
-                catch (Exception ex) { ShowAppMessage(dialog, "Không thể trả hẹn: " + ex.Message); }
+                try { await ExecuteCloudReturnAsync(saved.Id); LoadAppointments(); dialog.DialogResult = true; dialog.Close(); }
+                catch (Exception ex) { ShowAppMessage(dialog, "Không thể trả hẹn trên máy chủ: " + ex.Message); }
             };
             var changeButton = new Button { Content = "Đổi lịch" }; styleButton(changeButton);
-            changeButton.Click += (s, e) =>
+            changeButton.Click += async (s, e) =>
             {
                 row.ExistingAppointmentId = saved.Id;
                 row.ExistingAppointmentDate = saved.AppointmentDate.ToString("dd/MM/yyyy");
                 row.ExistingShift = saved.Shift;
                 dialog.Hide();
-                bool changed = ChangeAppointmentFromScan(row, this);
+                bool changed = await ChangeAppointmentFromScan(row, this);
                 if (changed) LoadAppointments();
                 dialog.Close();
             };
@@ -1775,41 +1814,33 @@ namespace PatientAppointmentManager
 
             var buttons = new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(0,10,0,0) };
             var returnButton = new Button { Content="Trả hẹn lịch cũ", MinWidth=135, Height=42, Padding=new Thickness(12,8,12,8), Margin=new Thickness(0,0,8,0) };
-            returnButton.Click += (s,e) => {
+            returnButton.Click += async (s,e) => {
                 var selected=grid.SelectedItem as HospitalScanRow ?? (rows.Count == 1 ? rows[0] : null);
                 if (selected==null || selected.ExistingAppointmentId<=0) { ShowAppMessage(window,"Chọn một dòng đang có lịch hẹn trước."); return; }
-                try { Database.Return(selected.ExistingAppointmentId); LoadAppointments(); window.Close(); }
-                catch(Exception ex) { ShowAppMessage(window,"Không thể trả hẹn: " + ex.Message); }
+                try { await ExecuteCloudReturnAsync(selected.ExistingAppointmentId); LoadAppointments(); window.Close(); }
+                catch(Exception ex) { ShowAppMessage(window,"Không thể trả hẹn trên máy chủ: " + ex.Message); }
             };
             var changeButton = new Button { Content="Đổi lịch", MinWidth=100, Height=42, Padding=new Thickness(12,8,12,8), Margin=new Thickness(0,0,8,0) };
-            changeButton.Click += (s,e) => {
+            changeButton.Click += async (s,e) => {
                 var selected=grid.SelectedItem as HospitalScanRow ?? (rows.Count == 1 ? rows[0] : null);
                 if(selected==null || selected.ExistingAppointmentId<=0 || selected.Status=="ĐÃ TRẢ HẸN") { ShowAppMessage(window,"Chỉ bệnh nhân đang có lịch hẹn mới được đổi lịch."); return; }
-                if (ChangeAppointmentFromScan(selected, window)) {
-                    // Đọc lại lịch vừa cập nhật để hiển thị ngày/buổi mới trong bảng quét.
+                if (await ChangeAppointmentFromScan(selected, window)) {
                     var updated=Database.FindActiveAppointment(selected.PatientCode,selected.ReceiptCode);
                     if(updated!=null){selected.ExistingAppointmentDate=updated.AppointmentDate.ToString("dd/MM/yyyy");selected.ExistingShift=updated.Shift;}
                     LoadAppointments(); window.Close();
                 }
             };
             var createButton = new Button { Content="Tạo lịch hẹn", MinWidth=115, Height=42, Padding=new Thickness(12,8,12,8), Margin=new Thickness(0,0,8,0) };
-            createButton.Click += (s,e) => {
+            createButton.Click += async (s,e) => {
                 var selected=grid.SelectedItem as HospitalScanRow ?? (rows.Count == 1 ? rows[0] : null);
                 if(selected==null){ShowAppMessage(window,"Hãy chọn một bệnh nhân.");return;}
                 if(selected.ExistingAppointmentId>0 && selected.Status!="ĐÃ TRẢ HẸN"){ShowAppMessage(window,"Bệnh nhân đang có lịch hẹn. Hãy dùng nút Đổi lịch hoặc Trả hẹn lịch cũ.");return;}
-                if (CreateAppointmentFromScan(selected, window)) {
-                    // Đánh dấu cặp BN/số phiếu vừa tạo để bộ theo dõi tự động
-                    // không hiểu nhầm lịch vừa tạo là lịch trùng cần cảnh báo.
-                    _singlePatientNoticesShown.Add(
-                        (selected.PatientCode ?? "").Trim() + "|" +
-                        (selected.ReceiptCode ?? "").Trim());
+                if (await CreateAppointmentFromScan(selected, window)) {
+                    _singlePatientNoticesShown.Add((selected.PatientCode ?? "").Trim() + "|" + (selected.ReceiptCode ?? "").Trim());
                     selected.Status="ĐÃ CÓ LỊCH";
                     var match=Database.FindActiveAppointment(selected.PatientCode,selected.ReceiptCode);
                     if(match!=null){selected.ExistingAppointmentId=match.Id;selected.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy");selected.ExistingShift=match.Shift;}
                     grid.Items.Refresh(); LoadAppointments();
-                    // Không bật thông báo nổi sau khi tạo lịch: tránh Windows
-                    // chuyển Focus hoặc thu nhỏ cửa sổ ứng dụng khi popup tự đóng.
-                    // Cửa sổ kết quả đóng lại và trả người dùng về màn hình làm việc.
                     window.Close();
                 }
             };
@@ -1818,15 +1849,15 @@ namespace PatientAppointmentManager
             DockPanel.SetDock(buttons,Dock.Bottom); root.Children.Add(buttons); root.Children.Add(grid); window.Content=root; window.ShowDialog();
         }
 
-        private bool ChangeAppointmentFromScan(HospitalScanRow row, Window owner)
+        private async Task<bool> ChangeAppointmentFromScan(HospitalScanRow row, Window owner)
         {
             var date = new DatePicker { SelectedDate=DateTime.ParseExact(row.ExistingAppointmentDate,"dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture), Height=36, Margin=new Thickness(0,0,0,14) };
             var shift = new ComboBox { Height=36, Margin=new Thickness(0,0,0,14) };
             shift.Items.Add("Sáng"); shift.Items.Add("Chiều"); shift.SelectedItem = row.ExistingShift == "Chiều" ? "Chiều" : "Sáng";
-            return ShowScheduleDialog(row, owner, date, shift, true);
+            return await ShowScheduleDialog(row, owner, date, shift, true);
         }
 
-        private bool ShowScheduleDialog(HospitalScanRow row, Window owner, DatePicker date, ComboBox shift, bool isChange)
+        private async Task<bool> ShowScheduleDialog(HospitalScanRow row, Window owner, DatePicker date, ComboBox shift, bool isChange)
         {
             var dialog = new Window { Title=isChange?"Đổi lịch hẹn":"Tạo lịch hẹn mới", Width=490, SizeToContent=SizeToContent.Height, MinHeight=330, MaxHeight=620,
                 ResizeMode=ResizeMode.NoResize, Owner=owner, WindowStartupLocation=WindowStartupLocation.CenterOwner, Background=System.Windows.Media.Brushes.White };
@@ -1841,16 +1872,29 @@ namespace PatientAppointmentManager
             var save = new Button { Content=isChange?"Lưu đổi lịch":"Tạo lịch hẹn", MinWidth=140, Height=44, Padding=new Thickness(14,9,14,9), IsDefault=true, Margin=new Thickness(0,0,10,0) };
             var cancel = new Button { Content="Hủy", MinWidth=100, Height=44, Padding=new Thickness(14,9,14,9), IsCancel=true };
             bool saved=false;
-            save.Click += (s,e) => {
+            save.Click += async (s,e) => {
                 if(date.SelectedDate==null){ShowAppMessage(dialog,"Hãy chọn ngày hẹn.");return;}
                 try {
-                    if(isChange) Database.UpdateAppointmentSchedule(row.ExistingAppointmentId,date.SelectedDate.Value.Date,Convert.ToString(shift.SelectedItem));
-                    else {
-                        if(Database.FindActiveAppointment(row.PatientCode,row.ReceiptCode)!=null){ShowAppMessage(dialog,"Lịch này vừa được tạo ở nơi khác hoặc đã tồn tại. Không tạo trùng.");return;}
-                        Database.Add(new Appointment { PatientCode=row.PatientCode, PatientName=row.PatientName, Department=row.Department, ExamCode=row.ReceiptCode, ServiceName=row.ServiceName, InjectionStatus=row.InjectionStatus, AppointmentDate=date.SelectedDate.Value.Date, Shift=Convert.ToString(shift.SelectedItem), Status="Đã hẹn", CreatedAt=DateTime.Now });
+                    if(isChange)
+                    {
+                        await ExecuteCloudRescheduleAsync(row.ExistingAppointmentId,date.SelectedDate.Value.Date,Convert.ToString(shift.SelectedItem));
+                    }
+                    else
+                    {
+                        var result = await ExecuteCloudCreateAsync(new Appointment {
+                            PatientCode=row.PatientCode, PatientName=row.PatientName, Department=row.Department,
+                            ExamCode=row.ReceiptCode, ServiceName=row.ServiceName, InjectionStatus=row.InjectionStatus,
+                            AppointmentDate=date.SelectedDate.Value.Date, Shift=Convert.ToString(shift.SelectedItem),
+                            Status="Đã hẹn", CreatedAt=DateTime.Now
+                        });
+                        if(result.IsDuplicate)
+                        {
+                            ShowAppMessage(dialog,"Lịch đã tồn tại trên máy chủ với cùng Mã BN và Số phiếu chỉ định. Không tạo lịch trùng.");
+                            return;
+                        }
                     }
                     saved=true; dialog.DialogResult=true; dialog.Close();
-                } catch(Exception ex){ShowAppMessage(dialog,(isChange?"Không thể đổi lịch: ":"Không thể tạo lịch: ") + ex.Message);}
+                } catch(Exception ex){ShowAppMessage(dialog,(isChange?"Không thể đổi lịch trên máy chủ: ":"Không thể tạo lịch trên máy chủ: ") + ex.Message);}
             };
             actions.Children.Add(save); actions.Children.Add(cancel); panel.Children.Add(actions); dialog.Content=panel;
             return dialog.ShowDialog()==true && saved;
@@ -1869,14 +1913,13 @@ namespace PatientAppointmentManager
             return panel;
         }
 
-        private bool CreateAppointmentFromScan(HospitalScanRow row, Window owner)
+        private async Task<bool> CreateAppointmentFromScan(HospitalScanRow row, Window owner)
         {
             if (string.IsNullOrWhiteSpace(row.PatientCode) || string.IsNullOrWhiteSpace(row.ReceiptCode) || string.IsNullOrWhiteSpace(row.PatientName))
             { ShowAppMessage(owner, "Thiếu mã BN, số phiếu hoặc tên bệnh nhân. Không thể tạo lịch."); return false; }
             var date = new DatePicker { SelectedDate=DateTime.Today.AddDays(1), Height=36, Margin=new Thickness(0,0,0,14) };
             var shift = new ComboBox { Height=36, SelectedIndex=0, Margin=new Thickness(0,0,0,14) }; shift.Items.Add("Sáng"); shift.Items.Add("Chiều");
-            bool result=ShowScheduleDialog(row,owner,date,shift,false);
-            return result;
+            return await ShowScheduleDialog(row,owner,date,shift,false);
         }
 
         private static string DetectInjectionStatus(string serviceName)
@@ -2577,7 +2620,7 @@ namespace PatientAppointmentManager
                 LoadAppointments();
         }
 
-        private void ReturnAppointment_Click(object sender, RoutedEventArgs e)
+        private async void ReturnAppointment_Click(object sender, RoutedEventArgs e)
         {
             var view = AppointmentsGrid.SelectedItem as DataRowView;
 
@@ -2607,7 +2650,7 @@ namespace PatientAppointmentManager
 
             try
             {
-                Database.Return(Convert.ToInt64(view["Id"]));
+                await ExecuteCloudReturnAsync(Convert.ToInt64(view["Id"]));
                 LoadAppointments();
                 ShowAppMessage("Đã trả lịch thành công.");
             }
