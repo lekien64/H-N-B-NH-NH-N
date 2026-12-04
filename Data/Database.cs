@@ -172,7 +172,8 @@ CREATE TABLE IF NOT EXISTS AuditLog(
         /// <summary>
         /// Applies a server snapshot to the local read cache. The cloud UUID is the
         /// stable identity; local INTEGER IDs are retained for existing WPF bindings.
-        /// This method never deletes local rows or invents creation timestamps.
+        /// It removes stale cloud-mapped rows only within this organization, while
+        /// preserving legacy rows and other organizations' caches.
         /// </summary>
         public static void ApplyCloudSnapshot(
             IList<CloudAppointmentRecord> records,
