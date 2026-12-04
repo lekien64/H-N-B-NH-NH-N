@@ -211,6 +211,12 @@ VALUES(@url, @visited)";
             string patientCode,
             string examCode)
         {
+            // Quy tắc trùng lịch: bắt buộc khớp đồng thời cả mã bệnh nhân
+            // và mã phiếu chỉ định. Thiếu một trong hai mã thì không kết luận trùng.
+            if (string.IsNullOrWhiteSpace(patientCode)
+                || string.IsNullOrWhiteSpace(examCode))
+                return false;
+
             using (var c = new SQLiteConnection(ConnectionString))
             {
                 c.Open();
@@ -221,11 +227,11 @@ VALUES(@url, @visited)";
 SELECT COUNT(*)
 FROM Appointments
 WHERE PatientCode = @p
-AND Status = 'Đã hẹn'
-AND (@e = '' OR ExamCode = @e)";
+AND ExamCode = @e
+AND Status = 'Đã hẹn'";
 
-                    cmd.Parameters.AddWithValue("@p", patientCode ?? "");
-                    cmd.Parameters.AddWithValue("@e", examCode ?? "");
+                    cmd.Parameters.AddWithValue("@p", patientCode.Trim());
+                    cmd.Parameters.AddWithValue("@e", examCode.Trim());
 
                     return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
                 }
