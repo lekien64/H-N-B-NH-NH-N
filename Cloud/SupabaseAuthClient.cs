@@ -132,9 +132,10 @@ namespace PatientAppointmentManager.Cloud
         public async Task SignOutAsync(CancellationToken cancellationToken)
         {
             ThrowIfDisposed();
-            string token = await GetValidAccessTokenAsync(cancellationToken).ConfigureAwait(false);
+            string token = null;
             try
             {
+                token = await GetValidAccessTokenAsync(cancellationToken).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(token))
                 {
                     await SendJsonAsync(
