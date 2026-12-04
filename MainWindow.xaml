@@ -354,19 +354,19 @@
       <TextBlock Text="Cài đặt" FontSize="25" FontWeight="Bold" Foreground="#18333D" Margin="0,0,0,16"/>
       <Border Background="White" BorderBrush="#D7E8E9" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,12">
        <StackPanel>
-        <TextBlock Text="Máy chủ lịch hẹn Internet (Supabase)" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
-        <TextBlock Text="Chỉ cấu hình bằng dự án thử nghiệm và tài khoản giả lập trong giai đoạn này. Không nhập khóa service_role hoặc dữ liệu bệnh nhân thật." Foreground="#A43D3D" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <TextBlock Text="Máy chủ" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
+        
         <TextBlock Text="Project URL" FontWeight="SemiBold"/>
         <TextBox x:Name="SupabaseUrlBox" Height="32" Margin="0,4,0,8" ToolTip="https://your-project.supabase.co"/>
         <TextBlock Text="Publishable key" FontWeight="SemiBold"/>
-        <TextBox x:Name="SupabaseKeyBox" Height="32" Margin="0,4,0,8"/>
+        <PasswordBox x:Name="SupabaseKeyBox" Height="32" Margin="0,4,0,8" ToolTip="Publishable key (được che khi hiển thị)"/>
         <Button Content="Lưu cấu hình máy chủ" Width="180" Height="34" HorizontalAlignment="Left" Click="SaveSupabaseConfig_Click"/>
         <Separator Margin="0,12,0,12"/>
         <TextBlock Text="Tài khoản Supabase Auth" FontWeight="SemiBold"/>
         <TextBox x:Name="SupabaseEmailBox" Height="32" Margin="0,4,0,8" ToolTip="Email tài khoản được quản trị viên cấp"/>
         <PasswordBox x:Name="SupabasePasswordBox" Height="32" Margin="0,4,0,8"/>
         <WrapPanel>
-         <Button Content="Đăng nhập máy chủ" Width="160" Height="34" Margin="0,0,8,8" Click="SupabaseSignIn_Click"/>
+         <Button x:Name="SupabaseSignInButton" Content="Đăng nhập máy chủ" Width="160" Height="34" Margin="0,0,8,8" Click="SupabaseSignIn_Click"/>
          <Button Content="Đăng xuất" Width="110" Height="34" Margin="0,0,8,8" Click="SupabaseSignOut_Click"/>
         </WrapPanel>
         <TextBlock Text="Tổ chức đang làm việc" FontWeight="SemiBold" Margin="0,4,0,2"/>
@@ -374,7 +374,7 @@
                   DisplayMemberPath="OrganizationId" SelectedValuePath="OrganizationId"/>
         <Button Content="Tải dữ liệu tổ chức" Width="170" Height="34"
                 HorizontalAlignment="Left" Margin="0,0,0,8" Click="CloudSync_Click"/>
-        <TextBlock x:Name="CloudAuthStatusText" Text="Chưa cấu hình máy chủ." Foreground="#637780" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <TextBlock x:Name="CloudAuthStatusText" Text="Chưa cấu hình máy chủ." Foreground="#237A57" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
        </StackPanel>
       </Border>
       <Border Background="White" BorderBrush="#D7E8E9" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,12">
