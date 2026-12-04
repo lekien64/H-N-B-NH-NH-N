@@ -9,6 +9,7 @@ Run only in a disposable Supabase project with synthetic accounts and synthetic 
 3. `003_restore_appointment.sql`
 4. `004_admin_only_deleted_appointments.sql`
 5. `005_harden_function_privileges.sql`
+6. `006_duplicate_rule_patient_and_exam.sql`
 
 ## Synthetic users
 Create four Auth users and manually enroll them in the same test organization:
@@ -44,14 +45,17 @@ All users must be unable to write directly to `appointments`, `appointment_audit
 7. **Request UUID reuse:** reusing one request UUID for a different actor/action must fail safely and must not return another actor's response.
 8. **Atomic audit:** force an audit insert failure in the disposable project and verify the appointment mutation rolls back with it.
 9. **Restore:** only admin can restore; restore requires the current row version and writes one audit event.
-10. **Online-only client:** disconnected or expired-session clients must not queue writes for later replay.
-11. **Realtime recovery:** after reconnect, client refreshes from PostgreSQL and does not rely only on missed Realtime events.
-12. **Sensitive logging:** verify names, patient codes, passwords, access tokens and refresh tokens are absent from logs.
+10. **Duplicate rule:** same organization + exact same non-empty patient_code + exact same non-empty exam_code + active status must be rejected as a second active appointment. Same patient_code with a different exam_code must be allowed. Returned or soft-deleted rows must not block a new appointment.
+11. **Concurrent create:** run two create RPCs concurrently with different request UUIDs but the same patient_code/exam_code; only one active row may exist. The other call must return `result = duplicate`.
+12. **Missing identifiers:** verify the WPF client blocks cloud creation when patient_code or exam_code is blank.
+13. **Online-only client:** disconnected or expired-session clients must not queue writes for later replay.
+14. **Realtime recovery:** after reconnect, client refreshes from PostgreSQL and does not rely only on missed Realtime events.
+15. **Sensitive logging:** verify names, patient codes, passwords, access tokens and refresh tokens are absent from logs.
 
 ## Known items not yet implemented or verified
 
 - SQL migrations have not yet been executed against a Supabase project.
-- RPC behavior, RLS behavior, grants, and trigger behavior have not yet been integration-tested.
-- WPF has not yet implemented Supabase Auth, session storage, online gating, RPC calls, or Realtime refresh.
-- Duplicate appointment prevention at the database boundary is not yet defined. Do not invent a unique key until the exact existing duplicate rule is confirmed against the stable single-machine implementation.
+- RPC behavior, RLS behavior, grants, unique-index behavior, and trigger behavior have not yet been integration-tested.
+- WPF has not yet implemented Supabase Auth, session storage, online gating, RPC calls, duplicate-result handling, or Realtime refresh.
+- The duplicate business rule is now defined and migration 006 encodes it, but it remains unverified until tested against synthetic data.
 - No real patient data may be used for these tests.
