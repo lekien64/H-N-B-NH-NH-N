@@ -176,10 +176,23 @@ namespace PatientAppointmentManager.Cloud
                 var payload = message.TryGetValue("payload", out payloadObject)
                     ? payloadObject as Dictionary<string, object> : null;
                 string status = ReadString(payload, "status");
-                if (status == "ok")
+                object responseObject;
+                var response = payload != null && payload.TryGetValue("response", out responseObject)
+                    ? responseObject as Dictionary<string, object> : null;
+
+                // Only the channel-join reply contains the postgres_changes subscription list.
+                // Trigger a full snapshot after every successful join, including reconnects,
+                // so changes made while this client was offline are backfilled.
+                if (status == "ok" && response != null && response.ContainsKey("postgres_changes"))
+                {
                     NotifyStatus("Đã bật tự đồng bộ lịch hẹn.");
+                    if (_onAppointmentsChanged != null) _onAppointmentsChanged();
+                }
                 else if (status == "error")
+                {
                     NotifyStatus("Máy chủ chưa chấp nhận đăng ký Realtime. Vẫn có thể tải dữ liệu thủ công.");
+                    throw new WebSocketException("Không đăng ký được kênh Realtime.");
+                }
                 return;
             }
 
