@@ -48,6 +48,7 @@ namespace PatientAppointmentManager
             RegisterBrowser(AddHospitalBrowser);
             LoadBrowserHistory(AddUrlBox);
             StartCloudBackupScheduler();
+            Closed += (sender, args) => StopRealtimeSubscription();
         }
 
 
@@ -69,6 +70,12 @@ namespace PatientAppointmentManager
         private string _selectedCloudOrganizationId = null;
         private string _selectedCloudRole = null;
         private bool _cloudReady = false;
+        private CancellationTokenSource _realtimeCancellation;
+        private Task _realtimeTask;
+        private SupabaseRealtimeSubscription _realtimeSubscription;
+        private SupabaseAuthClient _realtimeAuth;
+        private readonly SemaphoreSlim _realtimeRefreshLock = new SemaphoreSlim(1, 1);
+        private bool _realtimeRefreshPending;
 
         // Theo dõi kết quả đơn lẻ xuất hiện tự động trên trang bệnh viện.
         private DispatcherTimer _singlePatientWatchTimer;
@@ -396,6 +403,7 @@ namespace PatientAppointmentManager
         private async void SupabaseSignIn_Click(object sender, RoutedEventArgs e)
         {
             _cloudReady = false;
+            StopRealtimeSubscription();
             _selectedCloudOrganizationId = null;
             _selectedCloudRole = null;
             LoadAppointments();
@@ -450,6 +458,7 @@ namespace PatientAppointmentManager
                             _selectedCloudRole = selected.Role;
                             stage = "tải lịch hẹn và cập nhật bộ nhớ cục bộ";
                             await RefreshCloudAppointmentsAsync(options, auth);
+                            StartRealtimeSubscription(options, selected.OrganizationId);
                             CloudAuthStatusText.Text = "Đăng nhập thành công: " + signedInEmail +
                                 ". Vai trò: " + selected.Role + ". Đã tải dữ liệu tổ chức.";
                         }
@@ -472,6 +481,7 @@ namespace PatientAppointmentManager
         private async void CloudSync_Click(object sender, RoutedEventArgs e)
         {
             _cloudReady = false;
+            StopRealtimeSubscription();
             var selected = CloudOrganizationBox.SelectedItem as OrganizationMembership;
             if (selected == null)
             {
@@ -490,7 +500,8 @@ namespace PatientAppointmentManager
                     stage = "tải lịch hẹn và cập nhật bộ nhớ cục bộ";
                     await RefreshCloudAppointmentsAsync(options, auth);
                 }
-                CloudAuthStatusText.Text = "Đã tải dữ liệu tổ chức. Vai trò: " + selected.Role + ".";
+                StartRealtimeSubscription(SupabaseOptions.Load(), selected.OrganizationId);
+                CloudAuthStatusText.Text = "Đã tải dữ liệu tổ chức. Đang bật tự đồng bộ. Vai trò: " + selected.Role + ".";
             }
             catch (Exception ex)
             {
@@ -514,6 +525,104 @@ namespace PatientAppointmentManager
             _cloudReady = true;
             LoadAppointments();
             CloudAuthStatusText.Text = "Đã đồng bộ " + count + " lịch đang hiệu lực.";
+        }
+
+        private void StartRealtimeSubscription(SupabaseOptions options, string organizationId)
+        {
+            StopRealtimeSubscription();
+
+            var auth = new SupabaseAuthClient(options, new CloudSessionStore());
+            var cancellation = new CancellationTokenSource();
+            var subscription = new SupabaseRealtimeSubscription(
+                options,
+                auth,
+                organizationId,
+                () => QueueRealtimeRefresh(organizationId),
+                status => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_cloudReady &&
+                        string.Equals(_selectedCloudOrganizationId, organizationId, StringComparison.OrdinalIgnoreCase))
+                        CloudAuthStatusText.Text = status;
+                })));
+
+            _realtimeAuth = auth;
+            _realtimeCancellation = cancellation;
+            _realtimeSubscription = subscription;
+            _realtimeTask = Task.Run(async () =>
+            {
+                try
+                {
+                    await subscription.RunAsync(cancellation.Token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    subscription.Dispose();
+                    auth.Dispose();
+                    cancellation.Dispose();
+                }
+            });
+        }
+
+        private void StopRealtimeSubscription()
+        {
+            var cancellation = _realtimeCancellation;
+            _realtimeCancellation = null;
+            _realtimeSubscription = null;
+            _realtimeAuth = null;
+            _realtimeTask = null;
+            if (cancellation != null)
+            {
+                try { cancellation.Cancel(); } catch { }
+            }
+        }
+
+        private void QueueRealtimeRefresh(string organizationId)
+        {
+            Dispatcher.BeginInvoke(new Action(async () =>
+            {
+                if (!_cloudReady ||
+                    !string.Equals(_selectedCloudOrganizationId, organizationId, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                if (!await _realtimeRefreshLock.WaitAsync(0))
+                {
+                    _realtimeRefreshPending = true;
+                    return;
+                }
+
+                try
+                {
+                    do
+                    {
+                        _realtimeRefreshPending = false;
+                        if (!_cloudReady ||
+                            !string.Equals(_selectedCloudOrganizationId, organizationId, StringComparison.OrdinalIgnoreCase))
+                            break;
+
+                        try
+                        {
+                            var options = SupabaseOptions.Load();
+                            using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+                            {
+                                await RefreshCloudAppointmentsAsync(options, auth);
+                            }
+                            CloudAuthStatusText.Text = "Có thay đổi từ máy khác. Danh sách đã tự cập nhật.";
+                        }
+                        catch
+                        {
+                            CloudAuthStatusText.Text = "Có thay đổi từ máy khác nhưng chưa tải được dữ liệu. Hãy kiểm tra mạng hoặc bấm Tải dữ liệu tổ chức.";
+                        }
+                    }
+                    while (_realtimeRefreshPending);
+                }
+                finally
+                {
+                    _realtimeRefreshLock.Release();
+                    if (_realtimeRefreshPending && _cloudReady &&
+                        string.Equals(_selectedCloudOrganizationId, organizationId, StringComparison.OrdinalIgnoreCase))
+                        QueueRealtimeRefresh(organizationId);
+                }
+            }));
         }
 
         private async void SupabaseSignOut_Click(object sender, RoutedEventArgs e)
