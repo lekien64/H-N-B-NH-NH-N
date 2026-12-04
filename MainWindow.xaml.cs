@@ -380,9 +380,36 @@ namespace PatientAppointmentManager
                     var session = await auth.SignInWithPasswordAsync(
                         email, password, CancellationToken.None);
                     SupabasePasswordBox.Clear();
-                    CloudAuthStatusText.Text = "Đăng nhập Supabase thành công: " +
-                        (string.IsNullOrWhiteSpace(session.Email) ? email : session.Email) +
-                        ". Phiên đã được mã hóa và lưu cho tài khoản Windows hiện tại.";
+                    string signedInEmail = string.IsNullOrWhiteSpace(session.Email) ? email : session.Email;
+                    try
+                    {
+                        using (var membership = new SupabaseMembershipClient(options, auth))
+                        {
+                            var memberships = await membership.GetMyMembershipsAsync(CancellationToken.None);
+                            if (memberships.Count == 0)
+                            {
+                                CloudAuthStatusText.Text = "Đã xác thực tài khoản " + signedInEmail +
+                                    " nhưng chưa được cấp vào tổ chức. Liên hệ quản trị viên để được phân quyền.";
+                            }
+                            else if (memberships.Count == 1)
+                            {
+                                CloudAuthStatusText.Text = "Đăng nhập thành công: " + signedInEmail +
+                                    ". Vai trò tổ chức: " + memberships[0].Role +
+                                    ". Phiên đã được mã hóa bằng DPAPI.";
+                            }
+                            else
+                            {
+                                CloudAuthStatusText.Text = "Đã xác thực tài khoản " + signedInEmail +
+                                    ". Tài khoản thuộc " + memberships.Count +
+                                    " tổ chức; cần bước chọn tổ chức trước khi thao tác lịch.";
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        CloudAuthStatusText.Text = "Đã xác thực tài khoản " + signedInEmail +
+                            " và lưu phiên, nhưng chưa kiểm tra được quyền tổ chức. Không thực hiện thao tác dữ liệu cloud.";
+                    }
                 }
             }
             catch (Exception)
