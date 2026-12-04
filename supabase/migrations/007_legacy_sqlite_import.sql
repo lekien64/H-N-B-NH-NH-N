@@ -66,6 +66,7 @@ declare
   v_id bigint;
   v_status text;
   v_appointment_id uuid;
+  v_existing_outcome text;
   v_inserted integer := 0;
   v_skipped integer := 0;
   v_conflicts integer := 0;
@@ -103,14 +104,25 @@ begin
       v_id := (v_item->>'legacy_local_id')::bigint;
       if v_id is null or v_id <= 0 then raise exception 'invalid_legacy_id'; end if;
 
+      -- Preserve the first recorded outcome for each source ID across retries.
+      select outcome into v_existing_outcome from public.legacy_import_batch_items
+       where batch_id=v_batch.id and legacy_local_id=v_id;
+      if found then
+        if v_existing_outcome='inserted' then v_inserted := v_inserted + 1;
+        elsif v_existing_outcome='already_imported' then v_skipped := v_skipped + 1;
+        elsif v_existing_outcome='duplicate_conflict' then v_conflicts := v_conflicts + 1;
+        else v_invalid := v_invalid + 1;
+        end if;
+        continue;
+      end if;
+
       if exists (
         select 1 from public.appointments
          where organization_id=p_organization_id and legacy_local_id=v_id
       ) then
         v_skipped := v_skipped + 1;
         insert into public.legacy_import_batch_items(batch_id,legacy_local_id,outcome,detail)
-        values(v_batch.id,v_id,'already_imported','Đã có bản ghi cùng ID nguồn')
-        on conflict (batch_id,legacy_local_id) do update set outcome=excluded.outcome, detail=excluded.detail;
+        values(v_batch.id,v_id,'already_imported','Đã có bản ghi cùng ID nguồn');
         continue;
       end if;
 
