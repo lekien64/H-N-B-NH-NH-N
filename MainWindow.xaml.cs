@@ -359,12 +359,35 @@ namespace PatientAppointmentManager
             }
         }
 
+        private static string DescribeCloudFailure(string stage, Exception exception)
+        {
+            string detail = "Lỗi " + exception.GetType().Name;
+            var httpError = exception as HttpRequestException;
+            if (httpError != null)
+            {
+                string message = httpError.Message ?? "";
+                int marker = message.IndexOf("HTTP ", StringComparison.OrdinalIgnoreCase);
+                if (marker >= 0)
+                {
+                    int start = marker + 5;
+                    int end = start;
+                    while (end < message.Length && char.IsDigit(message[end])) end++;
+                    if (end > start) detail = "Máy chủ trả HTTP " + message.Substring(start, end - start);
+                    else detail = "Lỗi phản hồi HTTP từ máy chủ";
+                }
+                else detail = "Lỗi kết nối HTTP";
+            }
+            return "Thất bại tại bước: " + stage + ". " + detail +
+                ". Kiểm tra lại kết nối và cấu hình; không nhập khóa bí mật vào ứng dụng.";
+        }
+
         private async void SupabaseSignIn_Click(object sender, RoutedEventArgs e)
         {
             _cloudReady = false;
             _selectedCloudOrganizationId = null;
             _selectedCloudRole = null;
             LoadAppointments();
+            string stage = "kiểm tra cấu hình";
             try
             {
                 var options = new SupabaseOptions
@@ -384,11 +407,13 @@ namespace PatientAppointmentManager
 
                 using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
                 {
+                    stage = "xác thực tài khoản Supabase";
                     var session = await auth.SignInWithPasswordAsync(
                         email, password, CancellationToken.None);
                     SupabasePasswordBox.Clear();
                     string signedInEmail = string.IsNullOrWhiteSpace(session.Email) ? email : session.Email;
 
+                    stage = "đọc quyền thành viên và danh sách tổ chức";
                     using (var membership = new SupabaseMembershipClient(options, auth))
                     {
                         var memberships = await membership.GetMyMembershipsAsync(CancellationToken.None);
@@ -401,7 +426,7 @@ namespace PatientAppointmentManager
                         if (memberships.Count == 0)
                         {
                             CloudAuthStatusText.Text = "Đã xác thực " + signedInEmail +
-                                " nhưng tài khoản chưa được cấp vào tổ chức. Chưa thể xem hoặc sửa lịch.";
+                                " nhưng chưa đọc được tổ chức nào. Kiểm tra organization_members và quyền RLS.";
                             return;
                         }
 
@@ -411,6 +436,7 @@ namespace PatientAppointmentManager
                             var selected = memberships[0];
                             _selectedCloudOrganizationId = selected.OrganizationId;
                             _selectedCloudRole = selected.Role;
+                            stage = "tải lịch hẹn và cập nhật bộ nhớ cục bộ";
                             await RefreshCloudAppointmentsAsync(options, auth);
                             CloudAuthStatusText.Text = "Đăng nhập thành công: " + signedInEmail +
                                 ". Vai trò: " + selected.Role + ". Đã tải dữ liệu tổ chức.";
@@ -424,10 +450,10 @@ namespace PatientAppointmentManager
                     }
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 SupabasePasswordBox.Clear();
-                CloudAuthStatusText.Text = "Đăng nhập hoặc tải dữ liệu thất bại. Kiểm tra cấu hình, quyền và kết nối mạng.";
+                CloudAuthStatusText.Text = DescribeCloudFailure(stage, ex);
             }
         }
 
@@ -441,6 +467,7 @@ namespace PatientAppointmentManager
                 return;
             }
 
+            string stage = "khởi tạo kết nối Supabase";
             try
             {
                 var options = SupabaseOptions.Load();
@@ -448,17 +475,18 @@ namespace PatientAppointmentManager
                 {
                     _selectedCloudOrganizationId = selected.OrganizationId;
                     _selectedCloudRole = selected.Role;
+                    stage = "tải lịch hẹn và cập nhật bộ nhớ cục bộ";
                     await RefreshCloudAppointmentsAsync(options, auth);
                 }
                 CloudAuthStatusText.Text = "Đã tải dữ liệu tổ chức. Vai trò: " + selected.Role + ".";
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 _cloudReady = false;
                 _selectedCloudOrganizationId = null;
                 _selectedCloudRole = null;
                 LoadAppointments();
-                CloudAuthStatusText.Text = "Không tải được dữ liệu máy chủ. Kiểm tra Internet và phiên đăng nhập.";
+                CloudAuthStatusText.Text = DescribeCloudFailure(stage, ex);
             }
         }
 
