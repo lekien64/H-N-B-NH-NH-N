@@ -102,6 +102,29 @@ namespace PatientAppointmentManager.Cloud
             return result;
         }
 
+        public async Task<CloudAppointmentWriteResult> SoftDeleteAsync(
+            string organizationId,
+            Guid requestId,
+            long localAppointmentId,
+            CancellationToken cancellationToken)
+        {
+            ThrowIfDisposed();
+            ValidateRequestId(requestId);
+            CloudAppointmentIdentity identity = RequireIdentity(
+                organizationId, localAppointmentId);
+
+            CloudAppointmentWriteResult result = await _commands.SoftDeleteAsync(
+                Guid.Parse(identity.OrganizationId),
+                requestId,
+                Guid.Parse(identity.CloudId),
+                identity.RowVersion,
+                cancellationToken).ConfigureAwait(false);
+
+            await _sync.RefreshActiveAppointmentsAsync(
+                identity.OrganizationId, cancellationToken).ConfigureAwait(false);
+            return result;
+        }
+
         private static CloudAppointmentIdentity RequireIdentity(
             string organizationId, long localAppointmentId)
         {
