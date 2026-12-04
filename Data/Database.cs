@@ -256,6 +256,37 @@ VALUES
             }
         }
 
+        public static CloudAppointmentIdentity GetCloudIdentity(long localAppointmentId)
+        {
+            using (var c = new SQLiteConnection(ConnectionString))
+            {
+                c.Open();
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = @"
+SELECT CloudId, CloudOrganizationId, CloudRowVersion
+FROM Appointments WHERE Id=@id LIMIT 1";
+                    cmd.Parameters.AddWithValue("@id", localAppointmentId);
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        if (!reader.Read()) return null;
+                        string cloudId = reader.IsDBNull(0) ? null : Convert.ToString(reader[0]);
+                        string orgId = reader.IsDBNull(1) ? null : Convert.ToString(reader[1]);
+                        long version = reader.IsDBNull(2) ? 0L : Convert.ToInt64(reader[2]);
+                        if (string.IsNullOrWhiteSpace(cloudId) || string.IsNullOrWhiteSpace(orgId))
+                            return null;
+                        return new CloudAppointmentIdentity
+                        {
+                            LocalId = localAppointmentId,
+                            CloudId = cloudId,
+                            OrganizationId = orgId,
+                            RowVersion = version
+                        };
+                    }
+                }
+            }
+        }
+
         public static void SaveProtectedLogin(string host, string protectedData)
         {
             using (var c = new SQLiteConnection(ConnectionString))
