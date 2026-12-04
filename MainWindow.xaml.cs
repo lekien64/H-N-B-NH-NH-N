@@ -617,114 +617,8 @@ namespace PatientAppointmentManager
 
         private async void RestoreFromGoogleDrive_Click(object sender, RoutedEventArgs e)
         {
-            if (cloudBackupBusy) return;
-            if (cloudDrive == null)
-            {
-                ShowAppMessage("Bạn cần kết nối Google Drive trước khi khôi phục.");
-                return;
-            }
-
-            cloudBackupBusy = true;
-            try
-            {
-                GoogleDriveStatusText.Text = "Đang tải danh sách bản sao lưu...";
-                var backups = await cloudDrive.ListBackupsAsync();
-                if (backups == null || backups.Count == 0)
-                {
-                    ShowAppMessage("Không tìm thấy bản sao lưu SoHenBN trong thư mục Google Drive.");
-                    GoogleDriveStatusText.Text = "Không tìm thấy bản sao lưu trên Drive.";
-                    return;
-                }
-
-                var picker = new Window
-                {
-                    Title = "Chọn bản sao lưu Google Drive",
-                    Owner = this,
-                    Width = 720,
-                    Height = 430,
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    ResizeMode = ResizeMode.CanResize,
-                    Background = System.Windows.Media.Brushes.White
-                };
-                var panel = new DockPanel { Margin = new Thickness(14) };
-                var hint = new TextBlock
-                {
-                    Text = "Chọn bản sao lưu cần khôi phục. Danh sách được sắp xếp mới nhất trước.",
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 0, 0, 10)
-                };
-                DockPanel.SetDock(hint, Dock.Top);
-                panel.Children.Add(hint);
-                var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-                var cancel = new Button { Content = "Hủy", Width = 90, Height = 32, Margin = new Thickness(0, 10, 8, 0), IsCancel = true };
-                var ok = new Button { Content = "Chọn bản này", Width = 125, Height = 32, Margin = new Thickness(0, 10, 0, 0), IsDefault = true };
-                buttons.Children.Add(cancel); buttons.Children.Add(ok);
-                DockPanel.SetDock(buttons, Dock.Bottom);
-                panel.Children.Add(buttons);
-                var list = new ListBox { ItemsSource = backups, DisplayMemberPath = "DisplayName", MinHeight = 220 };
-                list.SelectedIndex = 0;
-                panel.Children.Add(list);
-                ok.Click += (s, args) => { if (list.SelectedItem != null) picker.DialogResult = true; };
-                picker.Content = panel;
-                if (picker.ShowDialog() != true || !(list.SelectedItem is GoogleDriveBackupService.CloudBackupInfo selected))
-                    return;
-
-                bool mergeMode;
-                if (!ChooseRestoreMode("Google Drive: " + selected.DisplayName, out mergeMode))
-                    return;
-                string warning = mergeMode
-                    ? "HỢP NHẤT: giữ lịch hiện tại, thêm lịch còn thiếu, ưu tiên trạng thái đã trả. Cùng bệnh nhân/mã chỉ định nhưng khác ngày hoặc buổi sẽ được báo xung đột và bỏ qua. Tiếp tục?"
-                    : "THAY THẾ: dữ liệu hiện tại sẽ được thay bằng bản sao lưu. Phần mềm sao lưu dữ liệu hiện tại trước. Tiếp tục?";
-                if (ShowAppMessage(warning, "Xác nhận khôi phục", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                    return;
-
-                string backupFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PatientAppointmentManager", "Backups");
-                Directory.CreateDirectory(backupFolder);
-                string safeName = Path.GetFileName(selected.Name);
-                if (string.IsNullOrWhiteSpace(safeName)) safeName = "SoHenBN_DriveRestore.db";
-                string downloaded = Path.Combine(backupFolder, "drive_restore_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + "_" + safeName);
-                GoogleDriveStatusText.Text = "Đang tải bản sao lưu từ Drive...";
-                await cloudDrive.DownloadBackupAsync(selected.Id, downloaded);
-
-                // Validate downloaded SQLite before touching the live database.
-                using (var check = new System.Data.SQLite.SQLiteConnection("Data Source=" + downloaded + ";Version=3;Read Only=True;"))
-                {
-                    check.Open();
-                    using (var command = check.CreateCommand())
-                    {
-                        command.CommandText = "PRAGMA integrity_check";
-                        string integrity = Convert.ToString(command.ExecuteScalar());
-                        if (!string.Equals(integrity, "ok", StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidDataException("Bản sao lưu tải về không hợp lệ (SQLite integrity_check thất bại).");
-                    }
-                }
-
-                string currentBackup = Database.BackupDatabase();
-                if (mergeMode)
-                {
-                    MergeRestoreResult merge = Database.MergeDatabase(downloaded);
-                    LoadAppointments();
-                    GoogleDriveStatusText.Text = "Hợp nhất từ Google Drive hoàn tất: " + selected.Name;
-                    ShowAppMessage(merge.ToVietnameseSummary() + "\n\nBản sao lưu: " + downloaded +
-                        "\nBản sao lưu dữ liệu trước khi hợp nhất: " + currentBackup,
-                        "Hợp nhất hoàn tất", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-                else
-                {
-                    Database.RestoreDatabase(downloaded);
-                    LoadAppointments();
-                    GoogleDriveStatusText.Text = "Khôi phục thay thế từ Google Drive thành công: " + selected.Name;
-                    ShowAppMessage("Đã thay thế dữ liệu bằng bản sao lưu Google Drive.\n\nBản sao lưu vừa tải: " + downloaded +
-                        "\nBản sao lưu dữ liệu trước khi khôi phục: " + currentBackup,
-                        "Khôi phục thành công", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-            }
-            catch (Exception ex)
-            {
-                GoogleDriveStatusText.Text = "Khôi phục Drive thất bại: " + ex.Message;
-                ShowAppMessage("Không thể khôi phục từ Google Drive:\n" + ex.Message, "Lỗi khôi phục", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally { cloudBackupBusy = false; }
+            ShowAppMessage("Khôi phục trực tiếp SQLite từ Google Drive đang bị khóa trong nhánh Internet. Google Drive chỉ dùng lưu bản sao lưu; khôi phục phải được thực hiện qua quy trình phục hồi dữ liệu cloud có kiểm tra quyền quản trị.");
+            await Task.CompletedTask;
         }
 
         private async Task PerformCloudBackupAsync(bool force)
@@ -779,46 +673,7 @@ namespace PatientAppointmentManager
 
         private void RestoreDatabase_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "Chọn file sao lưu lịch hẹn",
-                Filter = "SQLite database (*.db)|*.db|All files (*.*)|*.*",
-                InitialDirectory = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "PatientAppointmentManager", "Backups")
-            };
-
-            if (dialog.ShowDialog(this) != true) return;
-            bool mergeMode;
-            if (!ChooseRestoreMode(Path.GetFileName(dialog.FileName), out mergeMode))
-                return;
-            string warning = mergeMode
-                ? "HỢP NHẤT: giữ lịch hiện tại, thêm lịch còn thiếu, ưu tiên trạng thái đã trả. Cùng bệnh nhân/mã chỉ định nhưng khác ngày hoặc buổi sẽ được báo xung đột và bỏ qua. Tiếp tục?"
-                : "THAY THẾ: dữ liệu hiện tại sẽ được ghi đè bằng file sao lưu. Phần mềm sao lưu dữ liệu hiện tại trước. Tiếp tục?";
-            if (ShowAppMessage(warning, "Xác nhận khôi phục", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                return;
-
-            try
-            {
-                string currentBackup = Database.BackupDatabase();
-                if (mergeMode)
-                {
-                    MergeRestoreResult merge = Database.MergeDatabase(dialog.FileName);
-                    LoadAppointments();
-                    ShowAppMessage(merge.ToVietnameseSummary() + "\n\nBản sao lưu dữ liệu trước khi hợp nhất:\n" + currentBackup,
-                        "Hợp nhất hoàn tất", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-                else
-                {
-                    Database.RestoreDatabase(dialog.FileName);
-                    LoadAppointments();
-                    ShowAppMessage("Đã thay thế dữ liệu bằng file sao lưu.\nBản sao lưu dữ liệu trước khi khôi phục:\n" + currentBackup);
-                }
-            }
-            catch (Exception ex)
-            {
-                ShowAppMessage("Khôi phục dữ liệu thất bại:\n" + ex.Message, "Lỗi", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            ShowAppMessage("Không thể thay thế hoặc hợp nhất SQLite cục bộ trong nhánh Internet vì dữ liệu máy chủ Supabase là nguồn chính. Hãy dùng quy trình khôi phục cloud dành cho quản trị viên.");
         }
 
         private bool ChooseRestoreMode(string backupName, out bool mergeMode)
