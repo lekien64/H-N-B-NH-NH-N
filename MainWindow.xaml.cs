@@ -898,103 +898,12 @@ namespace PatientAppointmentManager
             };
         }
 
-        private async Task CheckAutomaticSinglePatientAsync()
+        private Task CheckAutomaticSinglePatientAsync()
         {
-            if (_singlePatientWatchBusy) return;
-            var browser = _singlePatientWatchBrowser;
-            if (browser == null || !browser.IsBrowserInitialized ||
-                !ReferenceEquals(browser, ActiveBrowser))
-                return;
-
-            _singlePatientWatchBusy = true;
-            try
-            {
-                var frame = browser.GetMainFrame();
-                if (frame == null || !frame.IsValid) return;
-
-                // Dùng bộ dò kết quả tra cứu bệnh nhân, không dùng bộ đọc bảng
-                // dành riêng cho nút "Quét danh sách". Script này nhận diện cả
-                // bảng kết quả tra cứu thông thường và bảng chỉ định 13 cột.
-                var response = await frame.EvaluateScriptAsync(AutoDetectAppointmentPairsScript);
-                if (!response.Success || response.Result == null) return;
-
-                var serializer = new JavaScriptSerializer();
-                var rows = serializer.Deserialize<System.Collections.ArrayList>(
-                    Convert.ToString(response.Result));
-
-                // Chỉ tự động xử lý đúng một bệnh nhân. Nhiều kết quả không đổi
-                // quy trình hiện tại, vẫn chờ người dùng bấm "Quét danh sách".
-                if (rows == null || rows.Count != 1)
-                {
-                    // Kết quả đã rời trạng thái một bệnh nhân (đang tải, rỗng
-                    // hoặc nhiều dòng): kết thúc chu kỳ cũ để lượt tra cứu kế
-                    // tiếp có thể phát thông báo, kể cả khi là bệnh nhân khác.
-                    _singlePatientPendingKey = "";
-                    _singlePatientStablePolls = 0;
-                    _singlePatientNoticesShown.Clear();
-                    return;
-                }
-
-                var data = rows[0] as Dictionary<string, object>;
-                if (data == null) return;
-                string receipt = GetScanValue(data, "receiptCode");
-                string patient = GetScanValue(data, "patientCode");
-                if (string.IsNullOrWhiteSpace(receipt) || string.IsNullOrWhiteSpace(patient))
-                    return;
-
-                string key = patient + "|" + receipt;
-
-                // Khi trang chuyển sang bệnh nhân khác, chỉ giữ trạng thái
-                // chống lặp cho kết quả hiện tại. Không để dấu đã thông báo
-                // của bệnh nhân trước chặn các bệnh nhân tra cứu tiếp theo.
-                if (!string.Equals(_singlePatientPendingKey, key, StringComparison.OrdinalIgnoreCase))
-                {
-                    _singlePatientNoticesShown.Clear();
-                    _singlePatientPendingKey = key;
-                    _singlePatientStablePolls = 1;
-                }
-                else
-                {
-                    _singlePatientStablePolls++;
-                }
-
-                if (_singlePatientNoticesShown.Contains(key)) return;
-
-                // Đợi cùng một dòng ổn định qua hai lần đọc để tránh popup khi
-                // bảng đang tải dở và tạm thời mới có một dòng.
-                if (_singlePatientStablePolls < 2) return;
-
-                var appointment = Database.FindActiveAppointment(patient, receipt, _selectedCloudOrganizationId);
-                if (appointment == null) return;
-
-                var row = new HospitalScanRow
-                {
-                    ReceiptCode = receipt,
-                    PatientCode = patient,
-                    PatientName = GetScanValue(data, "patientName"),
-                    Age = GetScanValue(data, "age"),
-                    Department = GetScanValue(data, "department"),
-                    InjectionStatus = DetectInjectionStatus(GetScanValue(data, "serviceName")),
-                    OrderedAt = GetScanValue(data, "orderedAt"),
-                    ServiceName = GetScanValue(data, "serviceName"),
-                    Room = GetScanValue(data, "room"),
-                    Status = "ĐÃ CÓ LỊCH",
-                    ExistingAppointmentId = appointment.Id,
-                    ExistingAppointmentDate = appointment.AppointmentDate.ToString("dd/MM/yyyy"),
-                    ExistingShift = appointment.Shift
-                };
-
-                _singlePatientNoticesShown.Add(key);
-                ShowDuplicateNotice(row, appointment);
-            }
-            catch
-            {
-                // Theo dõi tự động không được làm gián đoạn thao tác trên trình duyệt.
-            }
-            finally
-            {
-                _singlePatientWatchBusy = false;
-            }
+            // Theo yêu cầu nghiệp vụ: kết quả tra cứu một bệnh nhân không tự
+            // đối chiếu lịch và không tự bật cảnh báo trùng. Việc đối chiếu chỉ
+            // được thực hiện khi người dùng chủ động bấm "Quét danh sách".
+            return Task.CompletedTask;
         }
 
         private void ConfigureBrowserTab(TabItem tab, ChromiumWebBrowser browser, string title)
