@@ -364,6 +364,7 @@ namespace PatientAppointmentManager
             _cloudReady = false;
             _selectedCloudOrganizationId = null;
             _selectedCloudRole = null;
+            LoadAppointments();
             try
             {
                 var options = new SupabaseOptions
@@ -453,6 +454,10 @@ namespace PatientAppointmentManager
             }
             catch (Exception)
             {
+                _cloudReady = false;
+                _selectedCloudOrganizationId = null;
+                _selectedCloudRole = null;
+                LoadAppointments();
                 CloudAuthStatusText.Text = "Không tải được dữ liệu máy chủ. Kiểm tra Internet và phiên đăng nhập.";
             }
         }
@@ -481,6 +486,7 @@ namespace PatientAppointmentManager
                 CloudOrganizationBox.ItemsSource = null;
                 CloudOrganizationBox.SelectedItem = null;
             }
+            LoadAppointments();
             try
             {
                 var options = SupabaseOptions.Load();
@@ -1504,6 +1510,12 @@ namespace PatientAppointmentManager
 
         private async void ScanHospitalList_Click(object sender, RoutedEventArgs e)
         {
+            if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+            {
+                ShowAppMessage("Hãy đăng nhập Supabase và tải dữ liệu tổ chức trước khi quét danh sách để đối chiếu lịch.");
+                return;
+            }
+
             if (ActiveBrowser == null || !ActiveBrowser.IsBrowserInitialized)
             {
                 ShowAppMessage("Trình duyệt bệnh viện chưa sẵn sàng.", "Quét danh sách");
