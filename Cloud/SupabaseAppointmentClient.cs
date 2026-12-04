@@ -45,8 +45,8 @@ namespace PatientAppointmentManager.Cloud
 
             var payload = new Dictionary<string, object>
             {
-                { "p_organization_id", organizationId },
-                { "p_request_id", requestId },
+                { "p_organization_id", organizationId.ToString("D") },
+                { "p_request_id", requestId.ToString("D") },
                 { "p_patient_code", appointment.PatientCode },
                 { "p_patient_name", appointment.PatientName ?? "" },
                 { "p_department", appointment.Department ?? "" },
@@ -69,7 +69,7 @@ namespace PatientAppointmentManager.Cloud
             {
                 { "p_organization_id", organizationId },
                 { "p_request_id", requestId },
-                { "p_appointment_id", appointmentId },
+                { "p_appointment_id", appointmentId.ToString("D") },
                 { "p_expected_version", expectedVersion },
                 { "p_appointment_date", appointmentDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
                 { "p_shift", shift ?? "" }
