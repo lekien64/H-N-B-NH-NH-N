@@ -5,6 +5,9 @@ using System.Data.SQLite;
 using System.IO;
 using System.Security.Cryptography;
 using PatientAppointmentManager.Models;
+using PatientAppointmentManager.Cloud;
+using System.Collections.Generic;
+using System.Globalization;
 
 namespace PatientAppointmentManager.Data
 {
@@ -97,6 +100,45 @@ CREATE TABLE IF NOT EXISTS AuditLog(
                         cmd.ExecuteNonQuery();
                     }
                 }
+
+                // Cloud metadata is additive: existing single-machine rows and IDs remain intact.
+                if (!ColumnExists(c, "Appointments", "CloudId"))
+                {
+                    using (var cmd = c.CreateCommand())
+                    {
+                        cmd.CommandText = "ALTER TABLE Appointments ADD COLUMN CloudId TEXT NULL";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                if (!ColumnExists(c, "Appointments", "CloudOrganizationId"))
+                {
+                    using (var cmd = c.CreateCommand())
+                    {
+                        cmd.CommandText = "ALTER TABLE Appointments ADD COLUMN CloudOrganizationId TEXT NULL";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                if (!ColumnExists(c, "Appointments", "CloudRowVersion"))
+                {
+                    using (var cmd = c.CreateCommand())
+                    {
+                        cmd.CommandText = "ALTER TABLE Appointments ADD COLUMN CloudRowVersion INTEGER NOT NULL DEFAULT 0";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                if (!ColumnExists(c, "Appointments", "CloudUpdatedAt"))
+                {
+                    using (var cmd = c.CreateCommand())
+                    {
+                        cmd.CommandText = "ALTER TABLE Appointments ADD COLUMN CloudUpdatedAt TEXT NULL";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "CREATE UNIQUE INDEX IF NOT EXISTS UX_Appointments_CloudId ON Appointments(CloudId) WHERE CloudId IS NOT NULL";
+                    cmd.ExecuteNonQuery();
+                }
             }
         }
 
@@ -126,6 +168,93 @@ CREATE TABLE IF NOT EXISTS AuditLog(
         }
 
 
+
+        /// <summary>
+        /// Applies a server snapshot to the local read cache. The cloud UUID is the
+        /// stable identity; local INTEGER IDs are retained for existing WPF bindings.
+        /// This method never deletes local rows or invents creation timestamps.
+        /// </summary>
+        public static void ApplyCloudSnapshot(
+            IList<CloudAppointmentRecord> records,
+            string organizationId)
+        {
+            if (records == null) throw new ArgumentNullException(nameof(records));
+            if (string.IsNullOrWhiteSpace(organizationId))
+                throw new ArgumentException("Thiếu mã tổ chức.", nameof(organizationId));
+
+            using (var c = new SQLiteConnection(ConnectionString))
+            {
+                c.Open();
+                using (var tx = c.BeginTransaction())
+                {
+                    foreach (CloudAppointmentRecord a in records)
+                    {
+                        if (a == null || string.IsNullOrWhiteSpace(a.CloudId))
+                            throw new InvalidOperationException("Bản ghi cloud thiếu ID ổn định.");
+                        if (!string.Equals(a.OrganizationId, organizationId, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("Snapshot chứa lịch ngoài tổ chức đang chọn.");
+
+                        long? localId = null;
+                        using (var find = c.CreateCommand())
+                        {
+                            find.Transaction = tx;
+                            find.CommandText = "SELECT Id FROM Appointments WHERE CloudId=@cloudId LIMIT 1";
+                            find.Parameters.AddWithValue("@cloudId", a.CloudId);
+                            object value = find.ExecuteScalar();
+                            if (value != null && value != DBNull.Value)
+                                localId = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+                        }
+
+                        using (var cmd = c.CreateCommand())
+                        {
+                            cmd.Transaction = tx;
+                            if (localId.HasValue)
+                            {
+                                cmd.CommandText = @"
+UPDATE Appointments SET
+ PatientCode=@p, PatientName=@n, Department=@department, ExamCode=@e,
+ ServiceName=@service, InjectionStatus=@injection, AppointmentDate=@date,
+ Shift=@shift, Status=@status, CreatedAt=@created, ReturnedAt=@returned,
+ CloudOrganizationId=@org, CloudRowVersion=@version, CloudUpdatedAt=@updated
+WHERE Id=@id AND CloudId=@cloudId";
+                                cmd.Parameters.AddWithValue("@id", localId.Value);
+                            }
+                            else
+                            {
+                                cmd.CommandText = @"
+INSERT INTO Appointments
+(PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus,
+ AppointmentDate, Shift, Status, CreatedAt, ReturnedAt, CloudId,
+ CloudOrganizationId, CloudRowVersion, CloudUpdatedAt)
+VALUES
+(@p, @n, @department, @e, @service, @injection, @date, @shift, @status,
+ @created, @returned, @cloudId, @org, @version, @updated)";
+                            }
+
+                            cmd.Parameters.AddWithValue("@p", a.PatientCode ?? "");
+                            cmd.Parameters.AddWithValue("@n", a.PatientName ?? "");
+                            cmd.Parameters.AddWithValue("@department", a.Department ?? "");
+                            cmd.Parameters.AddWithValue("@e", a.ExamCode ?? "");
+                            cmd.Parameters.AddWithValue("@service", a.ServiceName ?? "");
+                            cmd.Parameters.AddWithValue("@injection", string.IsNullOrWhiteSpace(a.InjectionStatus)
+                                ? "Chưa xác định" : a.InjectionStatus);
+                            cmd.Parameters.AddWithValue("@date", a.AppointmentDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                            cmd.Parameters.AddWithValue("@shift", a.Shift ?? "");
+                            cmd.Parameters.AddWithValue("@status", a.Status ?? "Đã hẹn");
+                            cmd.Parameters.AddWithValue("@created", a.CreatedAt.ToString("o", CultureInfo.InvariantCulture));
+                            cmd.Parameters.AddWithValue("@returned", a.ReturnedAt.HasValue
+                                ? (object)a.ReturnedAt.Value.ToString("o", CultureInfo.InvariantCulture) : DBNull.Value);
+                            cmd.Parameters.AddWithValue("@cloudId", a.CloudId);
+                            cmd.Parameters.AddWithValue("@org", organizationId);
+                            cmd.Parameters.AddWithValue("@version", a.RowVersion);
+                            cmd.Parameters.AddWithValue("@updated", a.UpdatedAt.ToString("o", CultureInfo.InvariantCulture));
+                            cmd.ExecuteNonQuery();
+                        }
+                    }
+                    tx.Commit();
+                }
+            }
+        }
 
         public static void SaveProtectedLogin(string host, string protectedData)
         {
