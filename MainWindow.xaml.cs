@@ -2362,7 +2362,10 @@ namespace PatientAppointmentManager
             DateTime from = FromDatePicker.SelectedDate ?? DateTime.Today;
             DateTime to = ToDatePicker.SelectedDate ?? from;
 
-            if (to.Date < from.Date)
+            bool searchingAllDates = !string.IsNullOrWhiteSpace(
+                AppointmentSearchBox == null ? "" : AppointmentSearchBox.Text.Trim());
+
+            if (!searchingAllDates && to.Date < from.Date)
             {
                 ResetAppointmentCounters();
                 ShowAppMessage("Ngày đến phải bằng hoặc sau ngày bắt đầu.");
