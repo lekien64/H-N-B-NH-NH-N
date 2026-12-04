@@ -64,6 +64,8 @@ namespace PatientAppointmentManager
         }
 
         private string CurrentPerformanceMode = "low";
+        private DataView _appointmentsView;
+        private bool DisableAutomaticCloudBackup;
         private string _selectedCloudOrganizationId = null;
         private string _selectedCloudRole = null;
         private bool _cloudReady = false;
@@ -78,8 +80,9 @@ namespace PatientAppointmentManager
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 
-        private void LoadAppSettings()
+                private void LoadAppSettings()
         {
+            DisableAutomaticCloudBackup = false;
             try
             {
                 if (File.Exists(SettingsFilePath))
@@ -87,15 +90,23 @@ namespace PatientAppointmentManager
                     var serializer = new JavaScriptSerializer();
                     var values = serializer.Deserialize<Dictionary<string, string>>(
                         File.ReadAllText(SettingsFilePath, Encoding.UTF8));
-                    if (values != null && values.ContainsKey("PerformanceMode"))
-                        CurrentPerformanceMode = values["PerformanceMode"];
+                    if (values != null)
+                    {
+                        if (values.ContainsKey("PerformanceMode"))
+                            CurrentPerformanceMode = values["PerformanceMode"];
+                        string disabledValue;
+                        if (values.TryGetValue("DisableAutomaticCloudBackup", out disabledValue))
+                            bool.TryParse(disabledValue, out DisableAutomaticCloudBackup);
+                    }
                 }
             }
-            catch { CurrentPerformanceMode = "low"; }
+            catch { CurrentPerformanceMode = "low"; DisableAutomaticCloudBackup = false; }
 
             if (CurrentPerformanceMode != "low") CurrentPerformanceMode = "high";
             if (PerformanceModeBox != null)
                 PerformanceModeBox.SelectedIndex = CurrentPerformanceMode == "low" ? 1 : 0;
+            if (DisableAutomaticCloudBackupCheckBox != null)
+                DisableAutomaticCloudBackupCheckBox.IsChecked = DisableAutomaticCloudBackup;
 
             ApplyPerformanceMode(CurrentPerformanceMode);
         }
@@ -557,7 +568,27 @@ namespace PatientAppointmentManager
             }
         }
 
-        private DispatcherTimer cloudBackupTimer;
+        private void DisableAutomaticCloudBackup_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                DisableAutomaticCloudBackup = DisableAutomaticCloudBackupCheckBox.IsChecked == true;
+                var values = ReadAppSettings();
+                values["DisableAutomaticCloudBackup"] = DisableAutomaticCloudBackup.ToString();
+                WriteAppSettings(values);
+                GoogleDriveStatusText.Text = DisableAutomaticCloudBackup
+                    ? "Đã tắt sao lưu Google Drive tự động trên máy này. Sao lưu thủ công vẫn dùng được."
+                    : "Đã bật lại sao lưu Google Drive tự động lúc 16:30.";
+            }
+            catch (Exception ex)
+            {
+                DisableAutomaticCloudBackup = !DisableAutomaticCloudBackup;
+                DisableAutomaticCloudBackupCheckBox.IsChecked = DisableAutomaticCloudBackup;
+                ShowAppMessage("Không thể lưu tùy chọn sao lưu tự động: " + ex.Message);
+            }
+        }
+
+                private DispatcherTimer cloudBackupTimer;
         private GoogleDriveBackupService cloudDrive;
         private bool cloudBackupBusy;
         private const string AppointmentDatabasePath = "";
@@ -588,7 +619,7 @@ namespace PatientAppointmentManager
             cloudBackupTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
             cloudBackupTimer.Tick += async (s, e) =>
             {
-                if (cloudBackupBusy || cloudDrive == null || DateTime.Now.TimeOfDay < new TimeSpan(16, 30, 0)) return;
+                if (DisableAutomaticCloudBackup || cloudBackupBusy || cloudDrive == null || DateTime.Now.TimeOfDay < new TimeSpan(16, 30, 0)) return;
                 string today = DateTime.Today.ToString("yyyy-MM-dd");
                 var settings = ReadAppSettings();
                 if (settings.ContainsKey("LastCloudBackupDate") && settings["LastCloudBackupDate"] == today) return;
@@ -1369,21 +1400,65 @@ namespace PatientAppointmentManager
     if (prefix.length >= 8 && n.indexOf(prefix) !== 0) return '';
     return v;
   }
+  function deepServiceStrings(root, shown) {
+    var found = [], seen = [];
+    function walk(obj, depth) {
+      if (obj == null || depth > 5) return;
+      if (typeof obj === 'string') {
+        var candidate = serviceCandidate(obj, shown);
+        if (candidate) found.push(candidate);
+        return;
+      }
+      if (typeof obj !== 'object' || seen.indexOf(obj) >= 0) return;
+      seen.push(obj);
+      var keys;
+      try { keys = Object.keys(obj).slice(0, 80); } catch(e) { return; }
+      for (var i=0;i<keys.length;i++) {
+        var key = keys[i];
+        if (/^(_owner|_store|return|child|sibling|stateNode|alternate|dependencies)$/i.test(key)) continue;
+        try { walk(obj[key], depth + 1); } catch(e) {}
+      }
+    }
+    walk(root, 0);
+    found.sort(function(a,b){ return b.length-a.length; });
+    return found.length ? found[0] : '';
+  }
   function getFullService(cell, shown) {
     if (!cell) return shown;
     var candidates = [];
+    // Thuộc tính title/aria-label/data-* có thể giữ nguyên nội dung trước khi CSS rút gọn.
     var nodes = [cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
     nodes.forEach(function(el) {
       ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a) {
-        try { var c = serviceCandidate(el.getAttribute(a), shown); if (c) candidates.push(c); } catch(e) {}
+        try { var v = serviceCandidate(el.getAttribute(a), shown); if (v) candidates.push(v); } catch(e) {}
       });
+      // React lưu dữ liệu gốc trong props/fiber dù textContent đã bị rút gọn.
+      try {
+        Object.keys(el).forEach(function(k) {
+          if (k.indexOf('__reactProps$') === 0) {
+            var v = deepServiceStrings(el[k], shown); if (v) candidates.push(v);
+          }
+          if (k.indexOf('__reactFiber$') === 0) {
+            var fiber = el[k], hops = 0;
+            while (fiber && hops++ < 8) {
+              var v1 = deepServiceStrings(fiber.memoizedProps, shown);
+              var v2 = deepServiceStrings(fiber.pendingProps, shown);
+              if (v1) candidates.push(v1); if (v2) candidates.push(v2);
+              fiber = fiber.return;
+            }
+          }
+        });
+      } catch(e) {}
     });
+    // Đọc Popover theo aria-describedby nếu phần tử đã tồn tại, không giả lập rê chuột.
     var serviceSpan = cell.querySelector('span[aria-describedby]');
     if (serviceSpan) {
       var describedId = serviceSpan.getAttribute('aria-describedby');
       var describedNode = describedId ? document.getElementById(describedId) : null;
       if (describedNode) {
-        var fullText = txt(describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
+        var popoverInner = describedNode.querySelector('.ant-popover-inner') ||
+                           (describedNode.classList && describedNode.classList.contains('ant-popover-inner') ? describedNode : null);
+        var fullText = txt(popoverInner || describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
         var c = serviceCandidate(fullText, shown); if (c) candidates.push(c);
       }
     }
@@ -1452,6 +1527,77 @@ namespace PatientAppointmentManager
  function clean(v){return (v||'').replace(/\s+/g,' ').trim();}
  function norm(v){var x=clean(v).toLowerCase();try{x=x.normalize('NFD').replace(/[\u0300-\u036f]/g,'');}catch(e){}return x.replace(/đ/g,'d');}
  function text(el){return clean(el?(el.innerText||el.textContent||''):'');}
+ function serviceCandidate(value, shown){
+  var v=clean(value);if(!v||v.length<=shown.length||v.length>1200)return '';
+  var prefix=norm(shown).replace(/[.…]+$/g,'').trim();
+  if(prefix.length>=8&&norm(v).indexOf(prefix)!==0)return '';
+  return v;
+ }
+ function deepServiceStrings(root, shown) {
+   var found = [], seen = [];
+   function walk(obj, depth) {
+     if (obj == null || depth > 5) return;
+     if (typeof obj === 'string') {
+       var candidate = serviceCandidate(obj, shown);
+       if (candidate) found.push(candidate);
+       return;
+     }
+     if (typeof obj !== 'object' || seen.indexOf(obj) >= 0) return;
+     seen.push(obj);
+     var keys;
+     try { keys = Object.keys(obj).slice(0, 80); } catch(e) { return; }
+     for (var i=0;i<keys.length;i++) {
+       var key = keys[i];
+       if (/^(_owner|_store|return|child|sibling|stateNode|alternate|dependencies)$/i.test(key)) continue;
+       try { walk(obj[key], depth + 1); } catch(e) {}
+     }
+   }
+   walk(root, 0);
+   found.sort(function(a,b){ return b.length-a.length; });
+   return found.length ? found[0] : '';
+ }
+ function fullService(cell, shown) {
+   if (!cell) return shown;
+   var candidates = [];
+   // Thuộc tính title/aria-label/data-* có thể giữ nguyên nội dung trước khi CSS rút gọn.
+   var nodes = [cell].concat(Array.prototype.slice.call(cell.querySelectorAll('*')));
+   nodes.forEach(function(el) {
+     ['title','aria-label','data-original-title','data-title','data-content','data-tooltip-content'].forEach(function(a) {
+       try { var v = serviceCandidate(el.getAttribute(a), shown); if (v) candidates.push(v); } catch(e) {}
+     });
+     // React lưu dữ liệu gốc trong props/fiber dù textContent đã bị rút gọn.
+     try {
+       Object.keys(el).forEach(function(k) {
+         if (k.indexOf('__reactProps$') === 0) {
+           var v = deepServiceStrings(el[k], shown); if (v) candidates.push(v);
+         }
+         if (k.indexOf('__reactFiber$') === 0) {
+           var fiber = el[k], hops = 0;
+           while (fiber && hops++ < 8) {
+             var v1 = deepServiceStrings(fiber.memoizedProps, shown);
+             var v2 = deepServiceStrings(fiber.pendingProps, shown);
+             if (v1) candidates.push(v1); if (v2) candidates.push(v2);
+             fiber = fiber.return;
+           }
+         }
+       });
+     } catch(e) {}
+   });
+   // Đọc Popover theo aria-describedby nếu phần tử đã tồn tại, không giả lập rê chuột.
+   var serviceSpan = cell.querySelector('span[aria-describedby]');
+   if (serviceSpan) {
+     var describedId = serviceSpan.getAttribute('aria-describedby');
+     var describedNode = describedId ? document.getElementById(describedId) : null;
+     if (describedNode) {
+       var popoverInner = describedNode.querySelector('.ant-popover-inner') ||
+                          (describedNode.classList && describedNode.classList.contains('ant-popover-inner') ? describedNode : null);
+       var fullText = txt(popoverInner || describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
+       var c = serviceCandidate(fullText, shown); if (c) candidates.push(c);
+     }
+   }
+   candidates.sort(function(a,b){ return b.length-a.length; });
+   return candidates.length ? candidates[0] : shown;
+ }
  var result=[], seen={};
  function add(patient,receipt,name,dept,service,age){
   patient=clean(patient);receipt=clean(receipt);
@@ -1465,7 +1611,7 @@ namespace PatientAppointmentManager
   Array.prototype.slice.call(table.querySelectorAll('tr')).forEach(function(tr){
    var c=Array.prototype.slice.call(tr.querySelectorAll('td'));if(c.length<13)return;
    function at(i){return text(c[i]);}
-   add(at(3),at(1),at(4),at(6),at(8),at(5));
+   add(at(3),at(1),at(4),at(6),fullService(c[8],at(8)),at(5));
   });
  });
  // Các bảng kết quả tìm bệnh nhân: dò theo tiêu đề thay vì phụ thuộc thứ tự cột.
@@ -1488,7 +1634,7 @@ namespace PatientAppointmentManager
   if(!trs.length)trs=Array.prototype.slice.call(table.querySelectorAll('tr')).slice(1);
   trs.forEach(function(tr){var c=Array.prototype.slice.call(tr.querySelectorAll('td'));if(!c.length)return;
    function at(i){return i>=0&&i<c.length?text(c[i]):'';}
-   add(at(pi),at(ri),at(ni),at(di),at(si),at(ai));
+   add(at(pi),at(ri),at(ni),at(di),si>=0?fullService(c[si],at(si)):'',at(ai));
   });
  });
  return JSON.stringify(result);
@@ -1813,16 +1959,21 @@ namespace PatientAppointmentManager
             normalized = new string(chars).Replace('đ', 'd').Replace('Đ', 'd');
             normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"\s+", " ").Trim();
 
+            // Ưu tiên phủ định trước để không nhầm "không có thuốc cản quang" thành có tiêm.
             string[] noTerms = {
                 "khong tiem", "khong dung thuoc can quang",
                 "khong su dung thuoc can quang", "khong tiem thuoc can quang",
-                "khong can tiem", "khong tiem can quang"
+                "khong can tiem", "khong tiem can quang",
+                "khong co thuoc can quang", "khong co tiem thuoc can quang",
+                "khong su dung thuoc", "khong dung thuoc"
             };
             foreach (string term in noTerms)
                 if (normalized.Contains(term)) return "Không tiêm";
 
+            // Một số chỉ định ghi "có thuốc cản quang" thay vì ghi trực tiếp "có tiêm".
             string[] yesTerms = {
                 "co tiem", "co tiem thuoc can quang",
+                "co thuoc can quang", "co su dung thuoc can quang",
                 "tiem thuoc can quang", "su dung thuoc can quang",
                 "can tiem thuoc can quang"
             };
@@ -2279,7 +2430,9 @@ namespace PatientAppointmentManager
                     _selectedCloudOrganizationId);
 
                 ConfigureAppointmentsGrid(visibleData);
-                AppointmentsGrid.ItemsSource = visibleData.DefaultView;
+                _appointmentsView = visibleData.DefaultView;
+                AppointmentsGrid.ItemsSource = _appointmentsView;
+                ApplyAppointmentSearchFilter();
 
                 TotalCountText.Text = totalCount + " ca";
                 TotalInjectionCountText.Text = totalInjectionCount.ToString();
@@ -2460,7 +2613,52 @@ namespace PatientAppointmentManager
             ActiveCountText.Text = "0 ca";
             ActiveInjectionCountText.Text = "0";
             ActiveNoInjectionCountText.Text = "0";
+            _appointmentsView = null;
             AppointmentsGrid.ItemsSource = null;
+        }
+
+        private void AppointmentSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (IsLoaded)
+                ApplyAppointmentSearchFilter();
+        }
+
+        private void ApplyAppointmentSearchFilter()
+        {
+            if (_appointmentsView == null)
+                return;
+
+            string search = AppointmentSearchBox == null ? "" : AppointmentSearchBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(search))
+            {
+                _appointmentsView.RowFilter = "";
+                return;
+            }
+
+            string value = EscapeDataViewLikeValue(search);
+            string pattern = "'%" + value + "%'";
+            _appointmentsView.RowFilter =
+                "[Tên bệnh nhân] LIKE " + pattern +
+                " OR [Mã BN] LIKE " + pattern +
+                " OR [Mã chỉ định] LIKE " + pattern;
+        }
+
+        private static string EscapeDataViewLikeValue(string value)
+        {
+            var escaped = new StringBuilder();
+            foreach (char character in value ?? "")
+            {
+                switch (character)
+                {
+                    case '\'': escaped.Append("''"); break;
+                    case '%': escaped.Append("[%]"); break;
+                    case '*': escaped.Append("[*]"); break;
+                    case '[': escaped.Append("[[]"); break;
+                    case ']': escaped.Append("[]]"); break;
+                    default: escaped.Append(character); break;
+                }
+            }
+            return escaped.ToString();
         }
 
         private void Refresh_Click(object sender, RoutedEventArgs e)
