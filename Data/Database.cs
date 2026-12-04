@@ -406,9 +406,14 @@ AND Status = 'Đã hẹn'";
                 using (var cmd = c.CreateCommand())
                 {
                     cmd.CommandText = @"SELECT Id, PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus, AppointmentDate, Shift, Status, CreatedAt
-FROM Appointments WHERE PatientCode=@p AND ExamCode=@e AND Status='Đã hẹn' ORDER BY Id DESC LIMIT 1";
+FROM Appointments WHERE PatientCode=@p AND ExamCode=@e AND Status='Đã hẹn'";
+                    if (!string.IsNullOrWhiteSpace(cloudOrganizationId))
+                        cmd.CommandText += " AND CloudOrganizationId=@cloudOrg";
+                    cmd.CommandText += " ORDER BY Id DESC LIMIT 1";
                     cmd.Parameters.AddWithValue("@p", patientCode ?? "");
                     cmd.Parameters.AddWithValue("@e", receiptCode ?? "");
+                    if (!string.IsNullOrWhiteSpace(cloudOrganizationId))
+                        cmd.Parameters.AddWithValue("@cloudOrg", cloudOrganizationId);
                     using (var reader = cmd.ExecuteReader())
                     {
                         if (!reader.Read()) return null;
@@ -439,9 +444,14 @@ FROM Appointments WHERE PatientCode=@p AND ExamCode=@e AND Status='Đã hẹn' O
                 using (var cmd = c.CreateCommand())
                 {
                     cmd.CommandText = @"SELECT Id, PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus, AppointmentDate, Shift, Status, CreatedAt
-FROM Appointments WHERE PatientCode=@p AND ExamCode=@e ORDER BY Id DESC LIMIT 1";
+FROM Appointments WHERE PatientCode=@p AND ExamCode=@e";
+                    if (!string.IsNullOrWhiteSpace(cloudOrganizationId))
+                        cmd.CommandText += " AND CloudOrganizationId=@cloudOrg";
+                    cmd.CommandText += " ORDER BY Id DESC LIMIT 1";
                     cmd.Parameters.AddWithValue("@p", patientCode ?? "");
                     cmd.Parameters.AddWithValue("@e", receiptCode ?? "");
+                    if (!string.IsNullOrWhiteSpace(cloudOrganizationId))
+                        cmd.Parameters.AddWithValue("@cloudOrg", cloudOrganizationId);
                     using (var reader = cmd.ExecuteReader())
                     {
                         if (!reader.Read()) return null;
