@@ -31,8 +31,19 @@ namespace PatientAppointmentManager.Cloud
             byte[] plain = Encoding.UTF8.GetBytes(serializer.Serialize(session));
             byte[] encrypted = ProtectedData.Protect(
                 plain, Entropy, DataProtectionScope.CurrentUser);
-            File.WriteAllBytes(_path, encrypted);
-            Array.Clear(plain, 0, plain.Length);
+            string tempPath = _path + ".tmp";
+            try
+            {
+                File.WriteAllBytes(tempPath, encrypted);
+                if (File.Exists(_path)) File.Delete(_path);
+                File.Move(tempPath, _path);
+            }
+            finally
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+                Array.Clear(plain, 0, plain.Length);
+                Array.Clear(encrypted, 0, encrypted.Length);
+            }
         }
 
         public SupabaseSession Load()
@@ -56,8 +67,9 @@ namespace PatientAppointmentManager.Cloud
                 Clear();
                 return null;
             }
-            catch (InvalidOperationException)
+            catch
             {
+                // A damaged or incompatible local session must never block app startup.
                 Clear();
                 return null;
             }
