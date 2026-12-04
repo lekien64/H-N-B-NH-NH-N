@@ -379,6 +379,18 @@
         <TextBlock x:Name="CloudAuthStatusText" Text="Chưa cấu hình máy chủ." Foreground="#237A57" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
        </StackPanel>
       </Border>
+      <Border x:Name="LegacyImportPanel" Visibility="Collapsed" Background="White" BorderBrush="#D7E8E9" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,12">
+       <StackPanel>
+        <TextBlock Text="Nhập lịch từ bản một máy" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
+        <TextBlock Text="Chỉ quản trị viên tổ chức được nhập. Tệp SQLite nguồn được mở ở chế độ chỉ đọc, không bị sửa. Hãy dùng dữ liệu thử cho đến khi quy trình bảo vệ dữ liệu được phê duyệt đầy đủ." Foreground="#637780" TextWrapping="Wrap" Margin="0,0,0,10"/>
+        <WrapPanel>
+         <Button Content="Chọn tệp lịch cũ" Width="140" Height="34" Margin="0,0,8,8" Click="ChooseLegacyDatabase_Click"/>
+         <Button x:Name="LegacyImportRunButton" Content="Nhập lên máy chủ" Width="150" Height="34" Margin="0,0,8,8" IsEnabled="False" Click="RunLegacyImport_Click"/>
+        </WrapPanel>
+        <TextBlock x:Name="LegacyImportFileText" Text="Chưa chọn tệp SQLite." TextWrapping="Wrap" Foreground="#526A73"/>
+        <TextBlock x:Name="LegacyImportStatusText" Text="" TextWrapping="Wrap" Margin="0,8,0,0" FontWeight="SemiBold"/>
+       </StackPanel>
+      </Border>
       <Border Background="White" BorderBrush="#D7E8E9" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,12">
        <StackPanel>
         <TextBlock Text="Hiệu năng" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
