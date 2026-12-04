@@ -12,6 +12,7 @@ using System.Linq;
 using System.Web.Script.Serialization;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -71,6 +72,8 @@ namespace PatientAppointmentManager
         private string _selectedCloudOrganizationId = null;
         private string _selectedCloudRole = null;
         private bool _cloudReady = false;
+        private LegacyImportPreview _legacyImportPreview;
+        private string _legacyImportSourcePath;
         private CancellationTokenSource _realtimeCancellation;
         private Task _realtimeTask;
         private SupabaseRealtimeSubscription _realtimeSubscription;
@@ -485,6 +488,7 @@ namespace PatientAppointmentManager
             StopRealtimeSubscription();
             _selectedCloudOrganizationId = null;
             _selectedCloudRole = null;
+            if (LegacyImportPanel != null) LegacyImportPanel.Visibility = Visibility.Collapsed;
             LoadAppointments();
             string stage = "kiểm tra cấu hình";
             try
@@ -558,6 +562,105 @@ namespace PatientAppointmentManager
             }
         }
 
+        private async void ChooseLegacyDatabase_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_cloudReady || !string.Equals(_selectedCloudRole, "admin", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowAppMessage("Chỉ quản trị viên đã tải dữ liệu tổ chức mới được nhập lịch cũ.");
+                return;
+            }
+
+            var dialog = new OpenFileDialog
+            {
+                Title = "Chọn cơ sở dữ liệu SQLite của Sổ hẹn CT bản một máy",
+                Filter = "Cơ sở dữ liệu SQLite (*.db;*.sqlite;*.sqlite3)|*.db;*.sqlite;*.sqlite3|Tất cả tệp (*.*)|*.*",
+                CheckFileExists = true,
+                Multiselect = false
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            LegacyImportRunButton.IsEnabled = false;
+            _legacyImportPreview = null;
+            _legacyImportSourcePath = dialog.FileName;
+            LegacyImportFileText.Text = System.IO.Path.GetFileName(dialog.FileName);
+            LegacyImportStatusText.Text = "Đang kiểm tra tệp ở chế độ chỉ đọc...";
+            try
+            {
+                var preview = await Task.Run(() => LegacySqliteImportService.Inspect(dialog.FileName));
+                _legacyImportPreview = preview;
+                LegacyImportStatusText.Text = "Kiểm tra xong: " + preview.Total +
+                    " bản ghi, hợp lệ " + preview.Valid + ", không hợp lệ " + preview.Invalid +
+                    ". Chưa có dữ liệu nào được tải lên.";
+                LegacyImportRunButton.IsEnabled = preview.Valid > 0;
+            }
+            catch (Exception ex)
+            {
+                LegacyImportStatusText.Text = "Không đọc được tệp SQLite: " + ex.Message;
+            }
+        }
+
+        private async void RunLegacyImport_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_cloudReady || !string.Equals(_selectedCloudRole, "admin", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowAppMessage("Chỉ quản trị viên đã tải dữ liệu tổ chức mới được nhập lịch cũ.");
+                return;
+            }
+            if (_legacyImportPreview == null || string.IsNullOrWhiteSpace(_legacyImportSourcePath))
+            {
+                ShowAppMessage("Hãy chọn và kiểm tra tệp lịch cũ trước.");
+                return;
+            }
+
+            string warning = "Bạn sắp nhập " + _legacyImportPreview.Valid +
+                " lịch hợp lệ từ tệp " + System.IO.Path.GetFileName(_legacyImportSourcePath) +
+                " vào tổ chức đang chọn. Dữ liệu cũ sẽ được giữ nguyên ở nguồn. " +
+                "Lịch trùng mã bệnh nhân VÀ mã phiếu chỉ định sẽ được báo xung đột, không tự ghi đè.\n\n" +
+                "Chỉ tiếp tục nếu tổ chức đã hoàn tất phê duyệt bảo vệ dữ liệu và đang dùng dữ liệu được phép nhập. Tiếp tục?";
+            if (MessageBox.Show(this, warning, "Xác nhận nhập lịch cũ",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+
+            LegacyImportRunButton.IsEnabled = false;
+            LegacyImportStatusText.Text = "Đang nhập dữ liệu...";
+            try
+            {
+                var options = SupabaseOptions.Load();
+                using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+                {
+                    var progress = new Progress<int>(completed =>
+                    {
+                        LegacyImportStatusText.Text = "Đang xử lý " + completed + "/" +
+                            _legacyImportPreview.Total + " bản ghi...";
+                    });
+                    var service = new LegacySqliteImportService(options, auth);
+                    LegacyImportResult result = await service.ImportAsync(
+                        _selectedCloudOrganizationId,
+                        _legacyImportSourcePath,
+                        _legacyImportPreview,
+                        progress,
+                        CancellationToken.None);
+
+                    LegacyImportStatusText.Text = "Hoàn tất: đã thêm " + result.Inserted +
+                        ", đã có từ lần nhập trước " + result.AlreadyImported +
+                        ", xung đột trùng lịch " + result.DuplicateConflicts +
+                        ", không hợp lệ " + result.Invalid + ". Số lô gửi: " + result.Batches + ".";
+                    await RefreshCloudAppointmentsAsync(options, auth);
+                }
+            }
+            catch (Exception ex)
+            {
+                LegacyImportStatusText.Text = "Quá trình nhập bị dừng: " + ex.Message +
+                    " Có thể chọn lại cùng tệp và tiếp tục; các ID nguồn đã nhập sẽ được bỏ qua.";
+            }
+            finally
+            {
+                LegacyImportRunButton.IsEnabled = _legacyImportPreview != null &&
+                    _legacyImportPreview.Valid > 0 && _cloudReady &&
+                    string.Equals(_selectedCloudRole, "admin", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
         private async void CloudSync_Click(object sender, RoutedEventArgs e)
         {
             _cloudReady = false;
@@ -603,6 +706,8 @@ namespace PatientAppointmentManager
             int count = await sync.RefreshActiveAppointmentsAsync(
                 _selectedCloudOrganizationId, CancellationToken.None);
             _cloudReady = true;
+            if (LegacyImportPanel != null)
+                LegacyImportPanel.Visibility = string.Equals(_selectedCloudRole, "admin", StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
             LoadAppointments();
             CloudAuthStatusText.Text = "Đã đồng bộ " + count + " lịch đang hiệu lực.";
         }
