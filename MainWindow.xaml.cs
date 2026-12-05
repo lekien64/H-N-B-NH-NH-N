@@ -476,10 +476,30 @@ namespace PatientAppointmentManager
                     if (end > start) detail = "Máy chủ trả HTTP " + message.Substring(start, end - start);
                     else detail = "Lỗi phản hồi HTTP từ máy chủ";
                 }
-                else detail = "Lỗi kết nối HTTP";
+                else
+                {
+                    detail = "Lỗi kết nối HTTP";
+                    Exception inner = httpError.InnerException;
+                    if (inner != null)
+                    {
+                        string innerMessage = (inner.Message ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+                        if (innerMessage.Length > 220) innerMessage = innerMessage.Substring(0, 220);
+                        detail += " (" + inner.GetType().Name +
+                            (string.IsNullOrWhiteSpace(innerMessage) ? "" : ": " + innerMessage) + ")";
+                    }
+                }
             }
+            else if (exception.InnerException != null)
+            {
+                string innerMessage = (exception.InnerException.Message ?? "")
+                    .Replace("\r", " ").Replace("\n", " ").Trim();
+                if (innerMessage.Length > 220) innerMessage = innerMessage.Substring(0, 220);
+                detail += " (" + exception.InnerException.GetType().Name +
+                    (string.IsNullOrWhiteSpace(innerMessage) ? "" : ": " + innerMessage) + ")";
+            }
+
             return "Thất bại tại bước: " + stage + ". " + detail +
-                ". Kiểm tra lại kết nối và cấu hình; không nhập khóa bí mật vào ứng dụng.";
+                ". Không ghi hoặc chia sẻ mật khẩu, publishable key hay token.";
         }
 
         private async void SupabaseSignIn_Click(object sender, RoutedEventArgs e)
