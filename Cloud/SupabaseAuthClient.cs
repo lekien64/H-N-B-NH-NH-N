@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -26,6 +27,8 @@ namespace PatientAppointmentManager.Cloud
             if (!_options.IsConfigured)
                 throw new InvalidOperationException("Chưa cấu hình Supabase URL và publishable key.");
 
+            // Đặt TLS 1.2 tường minh để .NET Framework trên Windows 7 không chọn giao thức cũ.
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             _http = new HttpClient();
             _http.Timeout = TimeSpan.FromSeconds(20);
             _http.DefaultRequestHeaders.TryAddWithoutValidation("apikey", _options.PublishableKey);
