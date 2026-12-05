@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Globalization;
 using System.Threading;
+using System.Net;
 using System.Windows;
 using CefSharp;
 
@@ -11,6 +12,10 @@ namespace PatientAppointmentManager
     {
         protected override void OnStartup(StartupEventArgs e)
         {
+            // Windows 7 SP1: dùng TLS 1.2 cho các kết nối HTTPS của .NET.
+            // Supabase yêu cầu HTTPS; không hạ xuống HTTP thuần.
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+
             // Chuẩn hóa toàn bộ ngày tháng theo Việt Nam: dd/MM/yyyy.
             var viCulture = new CultureInfo("vi-VN");
             viCulture.DateTimeFormat.ShortDatePattern = "dd/MM/yy";
