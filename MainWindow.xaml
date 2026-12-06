@@ -363,7 +363,7 @@
         <Button Content="Lưu cấu hình máy chủ" Width="180" Height="34" HorizontalAlignment="Left" Click="SaveSupabaseConfig_Click"/>
         <Separator Margin="0,12,0,12"/>
         <TextBlock Text="Tài khoản Supabase Auth" FontWeight="SemiBold"/>
-        <TextBox x:Name="SupabaseEmailBox" Height="32" Margin="0,4,0,8" ToolTip="Email tài khoản được quản trị viên cấp"/>
+        <TextBox x:Name="SupabaseEmailBox" Height="32" Margin="0,4,0,8" Text="lekien64@gmail.com" ToolTip="Tài khoản Supabase Auth"/>
         <PasswordBox x:Name="SupabasePasswordBox" Height="32" Margin="0,4,0,8"/>
         <WrapPanel>
          <Button x:Name="SupabaseSignInButton" Content="Đăng nhập máy chủ" Width="160" Height="34" Margin="0,0,8,8" Click="SupabaseSignIn_Click"/>
