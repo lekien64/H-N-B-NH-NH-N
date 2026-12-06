@@ -780,8 +780,27 @@ namespace PatientAppointmentManager
 
         private static bool IsWindows7()
         {
-            Version version = Environment.OSVersion.Version;
-            return version.Major == 6 && version.Minor == 1;
+            // Environment.OSVersion can be affected by application compatibility
+            // settings and may report a newer Windows version. Probe the actual
+            // WebSocket capability instead: Windows 7/.NET Framework can throw
+            // PlatformNotSupportedException when ClientWebSocket is constructed.
+            try
+            {
+                using (var probe = new ClientWebSocket())
+                {
+                    return false;
+                }
+            }
+            catch (PlatformNotSupportedException)
+            {
+                return true;
+            }
+            catch
+            {
+                // Other errors do not prove the platform lacks WebSocket support.
+                Version version = Environment.OSVersion.Version;
+                return version.Major == 6 && version.Minor == 1;
+            }
         }
 
         private void StartCloudPolling(SupabaseOptions options, string organizationId)
@@ -789,7 +808,7 @@ namespace PatientAppointmentManager
             StopRealtimeSubscription();
             _cloudPollingTimer = new DispatcherTimer
             {
-                Interval = TimeSpan.FromSeconds(20)
+                Interval = TimeSpan.FromSeconds(10)
             };
             _cloudPollingTimer.Tick += async (sender, args) =>
             {
@@ -813,7 +832,7 @@ namespace PatientAppointmentManager
                             StringComparison.OrdinalIgnoreCase))
                     {
                         CloudAuthStatusText.Text =
-                            "Đồng bộ tự động mỗi 20 giây (chế độ tương thích Windows 7).";
+                            "Đồng bộ tự động mỗi 10 giây (chế độ tương thích Windows 7).";
                     }
                 }
                 catch
@@ -833,7 +852,7 @@ namespace PatientAppointmentManager
             };
             _cloudPollingTimer.Start();
             CloudAuthStatusText.Text =
-                "Windows 7: đã bật đồng bộ tự động qua HTTPS mỗi 20 giây.";
+                "Đã bật đồng bộ tự động qua HTTPS mỗi 10 giây (tương thích WebSocket).";
         }
 
         private void StopRealtimeSubscription()
