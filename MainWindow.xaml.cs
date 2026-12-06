@@ -361,7 +361,14 @@ namespace PatientAppointmentManager
             var options = SupabaseOptions.Load();
             var stored = new CloudSessionStore().Load();
             if (!options.IsConfigured || stored == null)
+            {
+                _cloudReady = false;
+                ShowView("settings");
+                CloudAuthStatusText.Text = !options.IsConfigured
+                    ? "Chưa cấu hình máy chủ. Vui lòng cấu hình và đăng nhập để tiếp tục."
+                    : "Chưa đăng nhập máy chủ. Vui lòng đăng nhập để tiếp tục.";
                 return;
+            }
 
             try
             {
@@ -393,6 +400,7 @@ namespace PatientAppointmentManager
                             _selectedCloudRole = selected.Role;
                             await RefreshCloudAppointmentsAsync(options, auth);
                             StartRealtimeSubscription(options, selected.OrganizationId);
+                            ShowView("add");
                             CloudAuthStatusText.Text = "Đăng nhập thành công: " + email +
                                 ". Phiên đã được khôi phục tự động. Vai trò: " + selected.Role + ".";
                         }
@@ -417,7 +425,8 @@ namespace PatientAppointmentManager
                 _selectedCloudOrganizationId = null;
                 _selectedCloudRole = null;
                 SetCloudSignedInVisual(false);
-                CloudAuthStatusText.Text = "Không thể khôi phục phiên đã lưu. Vui lòng đăng nhập lại. " +
+                ShowView("settings");
+                CloudAuthStatusText.Text = "Phiên đăng nhập không còn hợp lệ. Vui lòng đăng nhập lại. " +
                     DescribeCloudFailure("khôi phục phiên", ex);
             }
         }
@@ -543,6 +552,7 @@ namespace PatientAppointmentManager
                             stage = "tải lịch hẹn và cập nhật bộ nhớ cục bộ";
                             await RefreshCloudAppointmentsAsync(options, auth);
                             StartRealtimeSubscription(options, selected.OrganizationId);
+                            ShowView("add");
                             CloudAuthStatusText.Text = "Đăng nhập thành công: " + signedInEmail +
                                 ". Vai trò: " + selected.Role + ". Đã tải dữ liệu tổ chức.";
                         }
@@ -814,6 +824,7 @@ namespace PatientAppointmentManager
         {
             _cloudReady = false;
             StopRealtimeSubscription();
+            ShowView("settings");
             _selectedCloudOrganizationId = null;
             _selectedCloudRole = null;
             SetCloudSignedInVisual(false);
@@ -1184,6 +1195,11 @@ namespace PatientAppointmentManager
 
         private void ShowView(string name)
         {
+            // Until the cloud organization is authenticated and its data is loaded,
+            // keep the user on Settings so the sign-in form cannot be overlooked.
+            if (!_cloudReady && name != "settings")
+                name = "settings";
+
             AddView.Visibility = name == "add" ? Visibility.Visible : Visibility.Collapsed;
             ListView.Visibility = name == "list" ? Visibility.Visible : Visibility.Collapsed;
             SettingsView.Visibility = name == "settings" ? Visibility.Visible : Visibility.Collapsed;
