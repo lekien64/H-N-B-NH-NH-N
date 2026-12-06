@@ -118,9 +118,23 @@ namespace PatientAppointmentManager.Cloud
                     if (cancellationToken.IsCancellationRequested) break;
                     NotifyStatus("Kết nối Realtime bị gián đoạn, đang kết nối lại...");
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    NotifyStatus("Realtime tạm mất kết nối. Ứng dụng sẽ tự thử kết nối lại; bạn vẫn có thể tải dữ liệu thủ công.");
+                    // Chỉ hiển thị loại lỗi và mã hệ thống; tuyệt đối không ghi URL,
+                    // publishable key, access token hoặc dữ liệu bệnh nhân.
+                    string diagnostic = ex.GetType().Name + ", HRESULT 0x" +
+                        ex.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+                    var webSocketError = ex as WebSocketException;
+                    if (webSocketError != null)
+                        diagnostic += ", WebSocket " + webSocketError.WebSocketErrorCode.ToString();
+
+                    if (ex.InnerException != null)
+                        diagnostic += ", Inner " + ex.InnerException.GetType().Name +
+                            " (HRESULT 0x" + ex.InnerException.HResult.ToString(
+                                "X8", System.Globalization.CultureInfo.InvariantCulture) + ")";
+
+                    NotifyStatus("Realtime chưa kết nối (" + diagnostic +
+                        "). Ứng dụng sẽ tự thử lại; bạn vẫn có thể tải dữ liệu thủ công.");
                 }
 
                 int delay = retrySeconds[Math.Min(retryIndex, retrySeconds.Length - 1)];
