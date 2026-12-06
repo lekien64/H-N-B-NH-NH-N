@@ -80,6 +80,10 @@ namespace PatientAppointmentManager
         private SupabaseAuthClient _realtimeAuth;
         private readonly SemaphoreSlim _realtimeRefreshLock = new SemaphoreSlim(1, 1);
         private bool _realtimeRefreshPending;
+        // Windows 7 không hỗ trợ ClientWebSocket trong cấu hình .NET này.
+        // Dùng polling HTTPS định kỳ để giữ đồng bộ dữ liệu giữa các máy.
+        private DispatcherTimer _cloudPollingTimer;
+        private bool _cloudPollingBusy;
 
         // Theo dõi kết quả đơn lẻ xuất hiện tự động trên trang bệnh viện.
         private DispatcherTimer _singlePatientWatchTimer;
@@ -735,6 +739,12 @@ namespace PatientAppointmentManager
         private void StartRealtimeSubscription(SupabaseOptions options, string organizationId)
         {
             StopRealtimeSubscription();
+            if (IsWindows7())
+            {
+                StartCloudPolling(options, organizationId);
+                return;
+            }
+
 
             var auth = new SupabaseAuthClient(options, new CloudSessionStore());
             var cancellation = new CancellationTokenSource();
@@ -768,8 +778,72 @@ namespace PatientAppointmentManager
             });
         }
 
+        private static bool IsWindows7()
+        {
+            Version version = Environment.OSVersion.Version;
+            return version.Major == 6 && version.Minor == 1;
+        }
+
+        private void StartCloudPolling(SupabaseOptions options, string organizationId)
+        {
+            StopRealtimeSubscription();
+            _cloudPollingTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(20)
+            };
+            _cloudPollingTimer.Tick += async (sender, args) =>
+            {
+                if (_cloudPollingBusy || !_cloudReady ||
+                    !string.Equals(_selectedCloudOrganizationId, organizationId,
+                        StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                _cloudPollingBusy = true;
+                try
+                {
+                    var currentOptions = SupabaseOptions.Load();
+                    using (var auth = new SupabaseAuthClient(
+                        currentOptions, new CloudSessionStore()))
+                    {
+                        await RefreshCloudAppointmentsAsync(currentOptions, auth);
+                    }
+
+                    if (_cloudReady &&
+                        string.Equals(_selectedCloudOrganizationId, organizationId,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        CloudAuthStatusText.Text =
+                            "Đồng bộ tự động mỗi 20 giây (chế độ tương thích Windows 7).";
+                    }
+                }
+                catch
+                {
+                    if (_cloudReady &&
+                        string.Equals(_selectedCloudOrganizationId, organizationId,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        CloudAuthStatusText.Text =
+                            "Chưa cập nhật được dữ liệu tự động. Ứng dụng sẽ thử lại; bạn có thể tải dữ liệu thủ công.";
+                    }
+                }
+                finally
+                {
+                    _cloudPollingBusy = false;
+                }
+            };
+            _cloudPollingTimer.Start();
+            CloudAuthStatusText.Text =
+                "Windows 7: đã bật đồng bộ tự động qua HTTPS mỗi 20 giây.";
+        }
+
         private void StopRealtimeSubscription()
         {
+            if (_cloudPollingTimer != null)
+            {
+                _cloudPollingTimer.Stop();
+                _cloudPollingTimer = null;
+            }
+            _cloudPollingBusy = false;
             var cancellation = _realtimeCancellation;
             _realtimeCancellation = null;
             _realtimeSubscription = null;
