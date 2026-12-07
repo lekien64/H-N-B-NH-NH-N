@@ -104,9 +104,23 @@ namespace PatientAppointmentManager.Cloud
                     {
                         { "refresh_token", session.RefreshToken }
                     };
-                    string json = await SendJsonAsync(
-                        HttpMethod.Post, "auth/v1/token?grant_type=refresh_token",
-                        payload, null, cancellationToken).ConfigureAwait(false);
+                    string json;
+                    try
+                    {
+                        json = await SendJsonAsync(
+                            HttpMethod.Post, "auth/v1/token?grant_type=refresh_token",
+                            payload, null, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (HttpRequestException ex)
+                    {
+                        if (ex.Message.Contains("HTTP 400") || ex.Message.Contains("HTTP 401"))
+                        {
+                            _sessionStore.Clear();
+                            throw new InvalidOperationException(
+                                "Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại để tiếp tục.", ex);
+                        }
+                        throw;
+                    }
                     session = ParseSession(json);
                     _sessionStore.Save(session);
                 }
@@ -142,7 +156,7 @@ namespace PatientAppointmentManager.Cloud
                 if (!string.IsNullOrWhiteSpace(token))
                 {
                     await SendJsonAsync(
-                        HttpMethod.Post, "auth/v1/logout", null, token, cancellationToken)
+                        HttpMethod.Post, "auth/v1/logout?scope=local", null, token, cancellationToken)
                         .ConfigureAwait(false);
                 }
             }
