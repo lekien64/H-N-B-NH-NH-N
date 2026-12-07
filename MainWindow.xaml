@@ -130,7 +130,6 @@
                               ContentSource="SelectedContent"
                               SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"
                               RecognizesAccessKey="True"
-                              IsTabStop="False"
                               KeyboardNavigation.TabIndex="2"/>
            </Border>
           </Grid>
