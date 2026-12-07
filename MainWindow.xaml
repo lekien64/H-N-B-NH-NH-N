@@ -107,6 +107,13 @@
              ClipToBounds="True">
       <Grid>
        <TabControl x:Name="BrowserTabsControl" Margin="0,0,44,0" SelectionChanged="BrowserTabsControl_SelectionChanged">
+        <TabControl.ItemContainerStyle>
+         <Style TargetType="{x:Type TabItem}">
+          <Setter Property="MinWidth" Value="158"/>
+          <Setter Property="MaxWidth" Value="230"/>
+          <Setter Property="Padding" Value="12,5"/>
+         </Style>
+        </TabControl.ItemContainerStyle>
         <TabItem x:Name="FirstBrowserTab">
          <cef:ChromiumWebBrowser x:Name="AddHospitalBrowser" Address="about:blank"/>
         </TabItem>
