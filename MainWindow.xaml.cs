@@ -1674,8 +1674,7 @@ namespace PatientAppointmentManager
                 string currentAddress = e.Address;
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (titleText.Text == "Tab mới" || string.IsNullOrWhiteSpace(titleText.Text))
-                        UpdateBrowserTabTitle(tab, browser, GetBrowserTabFallbackTitle(currentAddress));
+                    UpdateBrowserTabTitle(tab, browser, GetBrowserTabFallbackTitle(currentAddress));
                 }));
             };
         }
