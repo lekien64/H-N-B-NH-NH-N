@@ -47,7 +47,7 @@ namespace PatientAppointmentManager
             DeleteFromDatePicker.SelectedDate = DateTime.Today;
             DeleteToDatePicker.SelectedDate = DateTime.Today;
 
-            ConfigureBrowserTab(FirstBrowserTab, AddHospitalBrowser, "Trang 1");
+            ConfigureBrowserTab(FirstBrowserTab, AddHospitalBrowser, "Tab mới");
             RegisterBrowser(AddHospitalBrowser);
             LoadBrowserHistory(AddUrlBox);
             StartCloudBackupScheduler();
@@ -1638,12 +1638,71 @@ namespace PatientAppointmentManager
 
         private void ConfigureBrowserTab(TabItem tab, ChromiumWebBrowser browser, string title)
         {
-            var header = new StackPanel { Orientation = Orientation.Horizontal };
-            header.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) });
-            var close = new Button { Content = "×", Width = 20, Height = 20, Padding = new Thickness(0), FontSize = 13, ToolTip = "Đóng tab" };
+            var header = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var titleText = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(title) ? "Tab mới" : title,
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 170,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            header.Children.Add(titleText);
+            var close = new Button
+            {
+                Content = "×",
+                Width = 24,
+                Height = 24,
+                Margin = new Thickness(8, 0, 0, 0),
+                Padding = new Thickness(0),
+                FontSize = 15,
+                ToolTip = "Đóng tab"
+            };
             close.Click += (s, e) => CloseBrowserTab(tab, browser);
             header.Children.Add(close);
             tab.Header = header;
+            tab.ToolTip = titleText.Text;
+
+            // Display the document title supplied by the website.
+            browser.TitleChanged += (s, e) =>
+            {
+                string pageTitle = e.Title;
+                Dispatcher.BeginInvoke(new Action(() => UpdateBrowserTabTitle(tab, browser, pageTitle)));
+            };
+
+            browser.AddressChanged += (s, e) =>
+            {
+                string currentAddress = e.Address;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (titleText.Text == "Tab mới" || string.IsNullOrWhiteSpace(titleText.Text))
+                        UpdateBrowserTabTitle(tab, browser, GetBrowserTabFallbackTitle(currentAddress));
+                }));
+            };
+        }
+
+        private void UpdateBrowserTabTitle(TabItem tab, ChromiumWebBrowser browser, string pageTitle)
+        {
+            if (tab == null || tab.Header == null) return;
+            var header = tab.Header as StackPanel;
+            if (header == null) return;
+            var titleText = header.Children.OfType<TextBlock>().FirstOrDefault();
+            if (titleText == null) return;
+
+            string displayTitle = !string.IsNullOrWhiteSpace(pageTitle)
+                ? pageTitle.Trim()
+                : GetBrowserTabFallbackTitle(browser == null ? null : browser.Address);
+
+            titleText.Text = string.IsNullOrWhiteSpace(displayTitle) ? "Tab mới" : displayTitle;
+            tab.ToolTip = titleText.Text;
+        }
+
+        private string GetBrowserTabFallbackTitle(string address)
+        {
+            if (string.IsNullOrWhiteSpace(address) || address == "about:blank") return "Tab mới";
+            Uri uri;
+            if (Uri.TryCreate(address, UriKind.Absolute, out uri) && !string.IsNullOrWhiteSpace(uri.Host))
+                return uri.Host;
+            return address;
         }
 
         private void CloseBrowserTab(TabItem tab, ChromiumWebBrowser browser)
@@ -1658,7 +1717,7 @@ namespace PatientAppointmentManager
             var browser = new ChromiumWebBrowser { Address = string.IsNullOrWhiteSpace(address) ? "about:blank" : address };
             RegisterBrowser(browser);
             var tab = new TabItem { Content = browser };
-            ConfigureBrowserTab(tab, browser, "Trang " + (BrowserTabsControl.Items.Count + 1));
+            ConfigureBrowserTab(tab, browser, GetBrowserTabFallbackTitle(browser.Address));
             BrowserTabsControl.Items.Add(tab);
             BrowserTabsControl.SelectedItem = tab;
             AddUrlBox.Text = browser.Address ?? string.Empty;
