@@ -1722,7 +1722,7 @@ namespace PatientAppointmentManager
 
         private void CloseBrowserTab(TabItem tab, ChromiumWebBrowser browser)
         {
-            if (BrowserTabsControl.Items.Count <= 1) return;
+            if (BrowserTabsControl.Items.Count <= 2) return;
             BrowserTabsControl.Items.Remove(tab);
             if (browser != null) browser.Dispose();
         }
@@ -1733,7 +1733,8 @@ namespace PatientAppointmentManager
             RegisterBrowser(browser);
             var tab = new TabItem { Content = browser };
             ConfigureBrowserTab(tab, browser, GetBrowserTabFallbackTitle(browser.Address));
-            BrowserTabsControl.Items.Add(tab);
+            int insertIndex = Math.Max(0, BrowserTabsControl.Items.Count - 1);
+            BrowserTabsControl.Items.Insert(insertIndex, tab);
             BrowserTabsControl.SelectedItem = tab;
             AddUrlBox.Text = browser.Address ?? string.Empty;
         }
@@ -1768,6 +1769,13 @@ namespace PatientAppointmentManager
             var browser = ActiveBrowser;
             if (browser != null)
                 AddUrlBox.Text = browser.Address ?? string.Empty;
+        }
+
+        private void NewBrowserTabItem_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            CreateBrowserTab("about:blank");
+            AddUrlBox.Focus();
         }
 
         private void NewBrowserTab_Click(object sender, RoutedEventArgs e)
