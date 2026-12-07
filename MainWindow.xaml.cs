@@ -1524,27 +1524,43 @@ namespace PatientAppointmentManager
 
         private void ConfigureBrowserTab(TabItem tab, ChromiumWebBrowser browser, string title)
         {
-            var header = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var header = new Grid { MinWidth = 160, VerticalAlignment = VerticalAlignment.Center };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
             var titleText = new TextBlock
             {
                 Text = string.IsNullOrWhiteSpace(title) ? "Tab mới" : title,
                 VerticalAlignment = VerticalAlignment.Center,
-                MaxWidth = 170,
-                TextTrimming = TextTrimming.CharacterEllipsis
+                MaxWidth = 155,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(1, 0, 7, 0)
             };
+            Grid.SetColumn(titleText, 0);
             header.Children.Add(titleText);
+
             var close = new Button
             {
                 Content = "×",
-                Width = 24,
-                Height = 24,
-                Margin = new Thickness(8, 0, 0, 0),
+                Width = 20,
+                Height = 20,
+                Margin = new Thickness(4, 0, 0, 0),
                 Padding = new Thickness(0),
-                FontSize = 15,
+                FontSize = 14,
+                FontWeight = FontWeights.Normal,
+                Foreground = new SolidColorBrush(Color.FromRgb(75, 98, 104)),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                Focusable = false,
                 ToolTip = "Đóng tab"
             };
+            Grid.SetColumn(close, 1);
             close.Click += (s, e) => CloseBrowserTab(tab, browser);
             header.Children.Add(close);
+
             tab.Header = header;
             tab.ToolTip = titleText.Text;
 
