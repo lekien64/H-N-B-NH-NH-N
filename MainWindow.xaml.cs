@@ -524,6 +524,33 @@ namespace PatientAppointmentManager
             }
         }
 
+        // Restore only the optional remembered password. Signing out must clear the
+        // local Supabase session, never the separately stored DPAPI credential.
+        private void RestoreRememberedSupabasePassword()
+        {
+            try
+            {
+                if (SupabasePasswordBox == null) return;
+                if (RememberSupabaseAccountCheckBox != null &&
+                    RememberSupabaseAccountCheckBox.IsChecked == true)
+                {
+                    string savedPassword = new SupabaseCredentialStore()
+                        .LoadPassword("lekien64@gmail.com");
+                    if (!string.IsNullOrEmpty(savedPassword))
+                        SupabasePasswordBox.Password = savedPassword;
+                }
+                else
+                {
+                    SupabasePasswordBox.Clear();
+                }
+            }
+            catch
+            {
+                // A credential read failure must not prevent sign-out.
+                if (SupabasePasswordBox != null) SupabasePasswordBox.Clear();
+            }
+        }
+
         private void RememberSupabaseAccount_Click(object sender, RoutedEventArgs e)
         {
             if (RememberSupabaseAccountCheckBox.IsChecked != true)
@@ -912,6 +939,7 @@ namespace PatientAppointmentManager
                 CloudOrganizationBox.SelectedItem = null;
             }
             LoadAppointments();
+            RestoreRememberedSupabasePassword();
             try
             {
                 var options = SupabaseOptions.Load();
