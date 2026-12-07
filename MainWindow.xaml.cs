@@ -73,6 +73,7 @@ namespace PatientAppointmentManager
         private string _selectedCloudOrganizationId = null;
         private string _selectedCloudRole = null;
         private bool _cloudReady = false;
+        private bool _supabaseConfigEditing = false;
         private LegacyImportPreview _legacyImportPreview;
         private string _legacyImportSourcePath;
         private CancellationTokenSource _realtimeCancellation;
@@ -441,6 +442,18 @@ namespace PatientAppointmentManager
             var options = SupabaseOptions.Load();
             if (SupabaseUrlBox != null) SupabaseUrlBox.Text = options.ProjectUrl ?? "";
             if (SupabaseKeyBox != null) SupabaseKeyBox.Password = options.PublishableKey ?? "";
+            if (SupabaseUrlBox != null) SupabaseUrlBox.IsReadOnly = true;
+            if (SupabaseKeyBox != null) SupabaseKeyBox.IsEnabled = false;
+            if (SupabaseEmailBox != null)
+            {
+                SupabaseEmailBox.Text = "lekien64@gmail.com";
+                SupabaseEmailBox.IsReadOnly = true;
+            }
+            var savedPassword = new SupabaseCredentialStore().LoadPassword("lekien64@gmail.com");
+            if (RememberSupabaseAccountCheckBox != null)
+                RememberSupabaseAccountCheckBox.IsChecked = !string.IsNullOrEmpty(savedPassword);
+            if (SupabasePasswordBox != null && !string.IsNullOrEmpty(savedPassword))
+                SupabasePasswordBox.Password = savedPassword;
 
             var session = new CloudSessionStore().Load();
             if (CloudAuthStatusText != null)
@@ -456,8 +469,46 @@ namespace PatientAppointmentManager
             }
         }
 
+        private void EditSupabaseConfig_Click(object sender, RoutedEventArgs e)
+        {
+            if (_supabaseConfigEditing)
+            {
+                SaveSupabaseConfig_Click(sender, e);
+                return;
+            }
+
+            var dialog = new Window
+            {
+                Title = "Xác nhận quyền sửa cấu hình",
+                Owner = this,
+                Width = 360,
+                Height = 170,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize,
+                WindowStyle = WindowStyle.ToolWindow
+            };
+            var panel = new StackPanel { Margin = new Thickness(16) };
+            panel.Children.Add(new TextBlock { Text = "Nhập mật khẩu quản trị để sửa cấu hình máy chủ:" , Margin = new Thickness(0,0,0,8), TextWrapping = TextWrapping.Wrap });
+            var password = new PasswordBox { Height = 30, Margin = new Thickness(0,0,0,12) };
+            panel.Children.Add(password);
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var cancel = new Button { Content = "Hủy", Width = 80, Height = 30, Margin = new Thickness(0,0,8,0), IsCancel = true };
+            var ok = new Button { Content = "Xác nhận", Width = 90, Height = 30, IsDefault = true };
+            buttons.Children.Add(cancel); buttons.Children.Add(ok); panel.Children.Add(buttons);
+            ok.Click += (s, args) => { dialog.DialogResult = password.Password == "0000"; if (dialog.DialogResult != true) { password.Clear(); CloudAuthStatusText.Text = "Mật khẩu quản trị không đúng."; } };
+            dialog.Content = panel;
+            if (dialog.ShowDialog() != true) return;
+
+            _supabaseConfigEditing = true;
+            SupabaseUrlBox.IsReadOnly = false;
+            SupabaseKeyBox.IsEnabled = true;
+            EditSupabaseConfigButton.Content = "Lưu cấu hình";
+            CloudAuthStatusText.Text = "Đã mở khóa sửa cấu hình. Nhấn Lưu cấu hình sau khi chỉnh sửa.";
+        }
+
         private void SaveSupabaseConfig_Click(object sender, RoutedEventArgs e)
         {
+            if (!_supabaseConfigEditing) return;
             try
             {
                 var options = new SupabaseOptions
@@ -466,11 +517,33 @@ namespace PatientAppointmentManager
                     PublishableKey = SupabaseKeyBox.Password.Trim()
                 };
                 options.Save();
-                CloudAuthStatusText.Text = "Đã lưu cấu hình Supabase trên máy này.";
+                _supabaseConfigEditing = false;
+                SupabaseUrlBox.IsReadOnly = true;
+                SupabaseKeyBox.IsEnabled = false;
+                EditSupabaseConfigButton.Content = "Sửa cấu hình";
+                CloudAuthStatusText.Text = "Đã lưu cấu hình Supabase. Các trường máy chủ đã khóa lại.";
             }
             catch
             {
                 CloudAuthStatusText.Text = "Cấu hình chưa hợp lệ. Kiểm tra Project URL và publishable key.";
+            }
+        }
+
+        private void RememberSupabaseAccount_Click(object sender, RoutedEventArgs e)
+        {
+            if (RememberSupabaseAccountCheckBox.IsChecked != true)
+            {
+                new SupabaseCredentialStore().Clear();
+                CloudAuthStatusText.Text = "Đã tắt lưu tài khoản và xóa mật khẩu đã ghi nhớ trên máy này.";
+            }
+            else if (!string.IsNullOrEmpty(SupabasePasswordBox.Password))
+            {
+                new SupabaseCredentialStore().Save("lekien64@gmail.com", SupabasePasswordBox.Password);
+                CloudAuthStatusText.Text = "Mật khẩu sẽ được ghi nhớ an toàn trên máy này sau khi đăng nhập.";
+            }
+            else
+            {
+                CloudAuthStatusText.Text = "Nhập mật khẩu và đăng nhập để lưu tài khoản trên máy này.";
             }
         }
 
@@ -534,7 +607,8 @@ namespace PatientAppointmentManager
                 };
                 options.Save();
 
-                string email = SupabaseEmailBox.Text.Trim();
+                string email = "lekien64@gmail.com";
+                SupabaseEmailBox.Text = email;
                 string password = SupabasePasswordBox.Password;
                 if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
                 {
@@ -547,6 +621,10 @@ namespace PatientAppointmentManager
                     stage = "xác thực tài khoản Supabase";
                     var session = await auth.SignInWithPasswordAsync(
                         email, password, CancellationToken.None);
+                    if (RememberSupabaseAccountCheckBox.IsChecked == true)
+                        new SupabaseCredentialStore().Save(email, password);
+                    else
+                        new SupabaseCredentialStore().Clear();
                     SupabasePasswordBox.Clear();
                     SetCloudSignedInVisual(true);
                     string signedInEmail = string.IsNullOrWhiteSpace(session.Email) ? email : session.Email;
