@@ -1095,6 +1095,20 @@ namespace PatientAppointmentManager
             catch (Exception ex) { ShowAppMessage("Không mở được thư mục dữ liệu:\n" + ex.Message); }
         }
 
+        private void HandleExpiredCloudSession(Exception ex)
+        {
+            if (ex == null || ex.Message.IndexOf("Phiên đăng nhập đã hết hạn", StringComparison.OrdinalIgnoreCase) < 0)
+                return;
+
+            _cloudReady = false;
+            _selectedCloudOrganizationId = null;
+            _selectedCloudRole = null;
+            SetCloudSignedInVisual(false);
+            ShowView("settings");
+            if (CloudAuthStatusText != null)
+                CloudAuthStatusText.Text = "Phiên đăng nhập đã hết hạn. Vui lòng nhập lại mật khẩu để tiếp tục.";
+        }
+
         private async Task<CloudAppointmentWriteResult> ExecuteCloudReturnAsync(long localId)
         {
             if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
@@ -1102,8 +1116,16 @@ namespace PatientAppointmentManager
             var options = SupabaseOptions.Load();
             using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
             using (var commands = new CloudAppointmentCommandService(options, auth))
-                return await commands.ReturnAsync(
+                try
+                {
+                    return await commands.ReturnAsync(
                     _selectedCloudOrganizationId, Guid.NewGuid(), localId, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    HandleExpiredCloudSession(ex);
+                    throw;
+                }
         }
 
         private async Task<CloudAppointmentWriteResult> ExecuteCloudRescheduleAsync(
@@ -1114,9 +1136,17 @@ namespace PatientAppointmentManager
             var options = SupabaseOptions.Load();
             using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
             using (var commands = new CloudAppointmentCommandService(options, auth))
-                return await commands.RescheduleAsync(
+                try
+                {
+                    return await commands.RescheduleAsync(
                     _selectedCloudOrganizationId, Guid.NewGuid(), localId,
                     date.Date, shift, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    HandleExpiredCloudSession(ex);
+                    throw;
+                }
         }
 
         private async Task<CloudAppointmentWriteResult> ExecuteCloudCreateAsync(Appointment appointment)
@@ -1126,8 +1156,16 @@ namespace PatientAppointmentManager
             var options = SupabaseOptions.Load();
             using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
             using (var commands = new CloudAppointmentCommandService(options, auth))
-                return await commands.CreateAsync(
+                try
+                {
+                    return await commands.CreateAsync(
                     _selectedCloudOrganizationId, Guid.NewGuid(), appointment, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    HandleExpiredCloudSession(ex);
+                    throw;
+                }
         }
 
         private async Task<CloudAppointmentWriteResult> ExecuteCloudSoftDeleteAsync(long localId)
@@ -1137,8 +1175,16 @@ namespace PatientAppointmentManager
             var options = SupabaseOptions.Load();
             using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
             using (var commands = new CloudAppointmentCommandService(options, auth))
-                return await commands.SoftDeleteAsync(
+                try
+                {
+                    return await commands.SoftDeleteAsync(
                     _selectedCloudOrganizationId, Guid.NewGuid(), localId, CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    HandleExpiredCloudSession(ex);
+                    throw;
+                }
         }
 
         private void ExecuteBulkDelete(DateTime? from, DateTime? to, bool returnedOnly, string description)
