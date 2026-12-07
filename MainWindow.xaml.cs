@@ -1665,13 +1665,13 @@ namespace PatientAppointmentManager
             // Display the document title supplied by the website.
             browser.TitleChanged += (s, e) =>
             {
-                string pageTitle = e.Title;
+                string pageTitle = browser.Title;
                 Dispatcher.BeginInvoke(new Action(() => UpdateBrowserTabTitle(tab, browser, pageTitle)));
             };
 
             browser.AddressChanged += (s, e) =>
             {
-                string currentAddress = e.Address;
+                string currentAddress = browser.Address;
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     UpdateBrowserTabTitle(tab, browser, GetBrowserTabFallbackTitle(currentAddress));
