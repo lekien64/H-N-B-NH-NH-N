@@ -1584,7 +1584,7 @@ namespace PatientAppointmentManager
         private void UpdateBrowserTabTitle(TabItem tab, ChromiumWebBrowser browser, string pageTitle)
         {
             if (tab == null || tab.Header == null) return;
-            var header = tab.Header as StackPanel;
+            var header = tab.Header as Panel;
             if (header == null) return;
             var titleText = header.Children.OfType<TextBlock>().FirstOrDefault();
             if (titleText == null) return;
