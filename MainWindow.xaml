@@ -106,21 +106,70 @@
              BorderThickness="1"
              ClipToBounds="True">
       <Grid>
-       <TabControl x:Name="BrowserTabsControl" Margin="0,0,44,0" SelectionChanged="BrowserTabsControl_SelectionChanged">
+              <TabControl x:Name="BrowserTabsControl" Background="White" BorderBrush="#D5E7E8"
+                   SelectionChanged="BrowserTabsControl_SelectionChanged">
+        <TabControl.Template>
+         <ControlTemplate TargetType="{x:Type TabControl}">
+          <Grid KeyboardNavigation.TabNavigation="Local">
+           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+           </Grid.RowDefinitions>
+           <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Bottom">
+            <TabPanel x:Name="HeaderPanel" IsItemsHost="True" KeyboardNavigation.TabIndex="1"/>
+            <Button Content="＋" ToolTip="Mở tab mới" Width="28" Height="27"
+                    Margin="5,1,0,0" Padding="0" FontSize="18" FontWeight="SemiBold"
+                    Background="#EDF4F5" Foreground="#36545C" BorderBrush="#C9DADB"
+                    BorderThickness="1" Cursor="Hand" Focusable="False"
+                    Click="NewBrowserTab_Click"/>
+           </StackPanel>
+           <Border Grid.Row="1" Background="White" BorderBrush="#D5E7E8"
+                   BorderThickness="1" CornerRadius="0,10,10,10" ClipToBounds="True">
+            <ContentPresenter x:Name="PART_SelectedContentHost"
+                              ContentSource="SelectedContent"
+                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+           </Border>
+          </Grid>
+         </ControlTemplate>
+        </TabControl.Template>
         <TabControl.ItemContainerStyle>
          <Style TargetType="{x:Type TabItem}">
-          <Setter Property="MinWidth" Value="158"/>
-          <Setter Property="MaxWidth" Value="230"/>
-          <Setter Property="Padding" Value="12,5"/>
+          <Setter Property="MinWidth" Value="190"/>
+          <Setter Property="MaxWidth" Value="245"/>
+          <Setter Property="Height" Value="31"/>
+          <Setter Property="Padding" Value="8,2"/>
+          <Setter Property="Margin" Value="2,2,0,0"/>
+          <Setter Property="VerticalContentAlignment" Value="Center"/>
+          <Setter Property="Template">
+           <Setter.Value>
+            <ControlTemplate TargetType="{x:Type TabItem}">
+             <Border x:Name="TabBorder" Background="#EDF4F5" BorderBrush="#C9DADB"
+                     BorderThickness="1" CornerRadius="9,9,0,0"
+                     Padding="{TemplateBinding Padding}">
+              <ContentPresenter ContentSource="Header"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Center"
+                                RecognizesAccessKey="True"/>
+             </Border>
+             <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+               <Setter TargetName="TabBorder" Property="Background" Value="White"/>
+               <Setter TargetName="TabBorder" Property="BorderBrush" Value="#B8D0D3"/>
+               <Setter Property="Panel.ZIndex" Value="1"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+               <Setter TargetName="TabBorder" Property="Background" Value="#E2EFF0"/>
+              </Trigger>
+             </ControlTemplate.Triggers>
+            </ControlTemplate>
+           </Setter.Value>
+          </Setter>
          </Style>
         </TabControl.ItemContainerStyle>
         <TabItem x:Name="FirstBrowserTab">
          <cef:ChromiumWebBrowser x:Name="AddHospitalBrowser" Address="about:blank"/>
         </TabItem>
        </TabControl>
-       <Button Content="＋" ToolTip="Mở tab mới" Width="34" Height="27"
-               HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,6,0"
-               Padding="0" FontSize="19" Click="NewBrowserTab_Click" Panel.ZIndex="2"/>
       </Grid>
      </Border>
     </Grid>
