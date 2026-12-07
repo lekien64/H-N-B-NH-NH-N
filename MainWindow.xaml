@@ -357,14 +357,15 @@
         <TextBlock Text="Máy chủ" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
         
         <TextBlock Text="Project URL" FontWeight="SemiBold"/>
-        <TextBox x:Name="SupabaseUrlBox" Height="32" Margin="0,4,0,8" ToolTip="https://your-project.supabase.co"/>
+        <TextBox x:Name="SupabaseUrlBox" Height="32" Margin="0,4,0,8" IsReadOnly="True" ToolTip="Cấu hình máy chủ cố định"/>
         <TextBlock Text="Publishable key" FontWeight="SemiBold"/>
-        <PasswordBox x:Name="SupabaseKeyBox" Height="32" Margin="0,4,0,8" ToolTip="Publishable key (được che khi hiển thị)"/>
-        <Button Content="Lưu cấu hình máy chủ" Width="180" Height="34" HorizontalAlignment="Left" Click="SaveSupabaseConfig_Click"/>
+        <PasswordBox x:Name="SupabaseKeyBox" Height="32" Margin="0,4,0,8" IsEnabled="False" ToolTip="Publishable key được bảo vệ"/>
+        <Button x:Name="EditSupabaseConfigButton" Content="Sửa cấu hình" Width="150" Height="34" HorizontalAlignment="Left" Click="EditSupabaseConfig_Click"/>
         <Separator Margin="0,12,0,12"/>
         <TextBlock Text="Tài khoản Supabase Auth" FontWeight="SemiBold"/>
-        <TextBox x:Name="SupabaseEmailBox" Height="32" Margin="0,4,0,8" Text="lekien64@gmail.com" ToolTip="Tài khoản Supabase Auth"/>
+        <TextBox x:Name="SupabaseEmailBox" Height="32" Margin="0,4,0,8" Text="lekien64@gmail.com" IsReadOnly="True" ToolTip="Tài khoản Supabase Auth"/>
         <PasswordBox x:Name="SupabasePasswordBox" Height="32" Margin="0,4,0,8"/>
+        <CheckBox x:Name="RememberSupabaseAccountCheckBox" Content="Lưu tài khoản (ghi nhớ mật khẩu trên máy này)" Margin="0,0,0,10" Click="RememberSupabaseAccount_Click"/>
         <WrapPanel>
          <Button x:Name="SupabaseSignInButton" Content="Đăng nhập máy chủ" Width="160" Height="34" Margin="0,0,8,8" Click="SupabaseSignIn_Click"/>
          <Button Content="Đăng xuất" Width="110" Height="34" Margin="0,0,8,8" Click="SupabaseSignOut_Click"/>
