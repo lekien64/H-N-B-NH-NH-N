@@ -9,6 +9,10 @@
     <ApplicationIcon>$(MSBuildProjectDirectory)\SoHenBN.ico</ApplicationIcon>
     <PlatformTarget>x64</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
+    <!-- Ensure transitive NuGet runtime assemblies are copied to the x64 output folder. -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
   </PropertyGroup>
   <ItemGroup>
     <None Remove="SoHenBN.ico" />
