@@ -1,15 +1,17 @@
-
 name: Build Patient Appointment Manager
 
 on:
   workflow_dispatch:
   push:
     branches:
-      - main
+      - fix/win10-cefsharp-startup
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Build Windows Application
+    name: Build Windows x64 Application
     runs-on: windows-2022
 
     steps:
@@ -19,52 +21,45 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
-      - name: Build WPF application
-        run: >
-          msbuild PatientAppointmentManager.csproj
-          /restore
-          /p:Configuration=Release
-          /p:Platform="Any CPU"
-
-      - name: Locate and collect build files
+      - name: Restore and build Release x64
         shell: pwsh
         run: |
-          $exe = Get-ChildItem `
-            -Path $env:GITHUB_WORKSPACE `
-            -Recurse `
-            -File `
-            -Filter "PatientAppointmentManager.exe" |
-            Where-Object {
-              $_.FullName -notmatch '[\\/](obj|\.git)[\\/]'
-            } |
+          msbuild PatientAppointmentManager.csproj /restore /m /p:Configuration=Release /p:Platform=x64 /p:ContinuousIntegrationBuild=true
+
+      - name: Collect complete application output
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Recurse -File -Filter "SoHenBN.exe" |
+            Where-Object { $_.FullName -notmatch '[\\/](obj|\.git)[\\/]' } |
             Select-Object -First 1
 
           if (-not $exe) {
-            Write-Host "Cannot find PatientAppointmentManager.exe"
-            Write-Host "Listing generated files:"
-            Get-ChildItem -Path $env:GITHUB_WORKSPACE -Recurse -File |
+            Write-Host "Build output executable was not found. Generated executables:"
+            Get-ChildItem -Path $env:GITHUB_WORKSPACE -Recurse -File -Filter "*.exe" |
               Select-Object -ExpandProperty FullName
-            throw "Build output executable was not found."
+            throw "Không tìm thấy SoHenBN.exe sau khi build."
           }
-
-          Write-Host "Found executable: $($exe.FullName)"
 
           $publish = Join-Path $env:GITHUB_WORKSPACE "publish"
           New-Item -ItemType Directory -Force -Path $publish | Out-Null
+          Copy-Item -Path (Join-Path $exe.DirectoryName '*') -Destination $publish -Recurse -Force
 
-          Copy-Item `
-            -Path (Join-Path $exe.DirectoryName '*') `
-            -Destination $publish `
-            -Recurse `
-            -Force
+          Write-Host "Application output:"
+          Get-ChildItem -Path $publish -Recurse -File | Select-Object -ExpandProperty FullName
 
-          Write-Host "Collected build files:"
-          Get-ChildItem -Path $publish -Recurse -File |
-            Select-Object -ExpandProperty FullName
+          $required = @("CefSharp.dll", "CefSharp.Wpf.dll", "CefSharp.BrowserSubprocess.exe", "libcef.dll", "icudtl.dat")
+          foreach ($file in $required) {
+            if (-not (Test-Path (Join-Path $publish $file))) {
+              Write-Warning "Không thấy $file ở thư mục gốc gói. Cần kiểm tra cấu trúc đầu ra CefSharp."
+            }
+          }
 
-      - name: Upload build files
+          Compress-Archive -Path (Join-Path $publish '*') -DestinationPath (Join-Path $env:GITHUB_WORKSPACE "SoHenBN-Windows-x64.zip") -Force
+
+      - name: Upload ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PatientAppointmentManager-v0.1-Windows
-          path: publish/
+          name: SoHenBN-Windows-x64
+          path: SoHenBN-Windows-x64.zip
           if-no-files-found: error
+          retention-days: 14
