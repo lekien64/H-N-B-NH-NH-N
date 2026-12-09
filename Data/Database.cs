@@ -3,6 +3,7 @@ using System;
 using System.Data;
 using System.Data.SQLite;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using PatientAppointmentManager.Models;
 
@@ -343,35 +344,38 @@ VALUES
         }
 
         // Phân loại tiêm dựa trên tên dịch vụ.
-        private static bool IsInjectionService(string serviceName)
+        private static string NormalizeServiceText(string serviceName)
         {
-            string name = serviceName ?? "";
-
-            bool explicitlyNoInjection =
-                name.IndexOf("không tiêm", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("khong tiem", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("không sử dụng thuốc cản quang", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("không dùng thuốc cản quang", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("khong su dung thuoc can quang", StringComparison.OrdinalIgnoreCase) >= 0;
-
-            if (explicitlyNoInjection)
-                return false;
-
-            return
-                name.IndexOf("tiêm", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("tiem", StringComparison.OrdinalIgnoreCase) >= 0;
+            string value = (serviceName ?? "").ToLowerInvariant();
+            string decomposed = value.Normalize(System.Text.NormalizationForm.FormD);
+            var chars = decomposed.Where(c =>
+                System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) !=
+                System.Globalization.UnicodeCategory.NonSpacingMark).ToArray();
+            return System.Text.RegularExpressions.Regex.Replace(
+                new string(chars).Replace('đ', 'd'),
+                @"\s+", " ").Trim();
         }
 
+        // MRI uses "chất tương phản"; CT wording remains supported.
         private static bool IsExplicitlyNoInjection(string serviceName)
         {
-            string name = serviceName ?? "";
+            string name = NormalizeServiceText(serviceName);
+            string[] noTerms = {
+                "khong tiem", "khong dung thuoc can quang",
+                "khong su dung thuoc can quang", "khong tiem thuoc can quang",
+                "khong tiem chat tuong phan", "khong co chat tuong phan"
+            };
+            return noTerms.Any(term => name.Contains(term));
+        }
 
-            return
-                name.IndexOf("không tiêm", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("khong tiem", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("không sử dụng thuốc cản quang", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("không dùng thuốc cản quang", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("khong su dung thuoc can quang", StringComparison.OrdinalIgnoreCase) >= 0;
+        private static bool IsInjectionService(string serviceName)
+        {
+            string name = NormalizeServiceText(serviceName);
+            if (IsExplicitlyNoInjection(name))
+                return false;
+
+            return name.Contains("tiem") ||
+                   name.Contains("su dung thuoc can quang");
         }
 
         public static DataTable GetAppointments(
