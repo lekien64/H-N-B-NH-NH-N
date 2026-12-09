@@ -1259,10 +1259,8 @@ namespace PatientAppointmentManager
     if (!v || v.length <= shown.length || v.length > 1200) return '';
     var n = norm(v);
     var prefix = norm(shown).replace(/[.…]+$/g, '').trim();
-    // Chỉ nhận tooltip/thuộc tính thuộc đúng ô dịch vụ, có cùng phần đầu
-    // với nội dung hiển thị. Không lấy React Fiber/props vì có thể chứa
-    // dữ liệu của hàng khác hoặc dữ liệu cũ trong virtualized grid.
-    if (prefix.length >= 8 && n.indexOf(prefix) !== 0) return '';
+    // Chỉ nhận nội dung có cùng phần đầu với ô dịch vụ đang đọc.
+    if (prefix.length < 8 || n.indexOf(prefix) !== 0) return '';
     return v;
   }
   function getFullService(cell, shown) {
@@ -1274,12 +1272,59 @@ namespace PatientAppointmentManager
         try { var c = serviceCandidate(el.getAttribute(a), shown); if (c) candidates.push(c); } catch(e) {}
       });
     });
+
+    // Website React có thể chỉ render chuỗi rút gọn vào DOM, trong khi
+    // record đầy đủ còn nằm trong props/state của đúng ô hoặc hàng hiện tại.
+    // Chỉ đi từ cell này lên tối đa 4 Fiber ancestor, không quét dữ liệu bảng.
+    function collectStrings(root, depth, seen, budget) {
+      if (!root || depth > 8 || budget.count > 2500) return;
+      if (typeof root === 'string') {
+        var candidate = serviceCandidate(root, shown);
+        if (candidate) candidates.push(candidate);
+        return;
+      }
+      if (typeof root !== 'object' || seen.indexOf(root) >= 0) return;
+      seen.push(root); budget.count++;
+      if (Array.isArray(root)) {
+        for (var ai=0; ai<root.length && budget.count<2500; ai++)
+          collectStrings(root[ai], depth+1, seen, budget);
+        return;
+      }
+      var keys;
+      try { keys = Object.keys(root); } catch(e) { return; }
+      for (var ki=0; ki<keys.length && budget.count<2500; ki++) {
+        var key = keys[ki];
+        if (key === 'stateNode' || key === 'return' || key === 'child' ||
+            key === 'sibling' || key === '_owner' || key === '_store') continue;
+        try { collectStrings(root[key], depth+1, seen, budget); } catch(e) {}
+      }
+    }
+    nodes.forEach(function(el) {
+      try {
+        Object.keys(el).forEach(function(key) {
+          if (key.indexOf('__reactProps$') === 0) {
+            collectStrings(el[key], 0, [], {count:0});
+          } else if (key.indexOf('__reactFiber$') === 0 ||
+                     key.indexOf('__reactInternalInstance$') === 0) {
+            var fiber = el[key], level = 0;
+            while (fiber && level < 4) {
+              collectStrings(fiber.memoizedProps, 0, [], {count:0});
+              collectStrings(fiber.pendingProps, 0, [], {count:0});
+              collectStrings(fiber.memoizedState, 0, [], {count:0});
+              fiber = fiber.return;
+              level++;
+            }
+          }
+        });
+      } catch(e) {}
+    });
+
     var serviceSpan = cell.querySelector('span[aria-describedby]');
     if (serviceSpan) {
       var describedId = serviceSpan.getAttribute('aria-describedby');
       var describedNode = describedId ? document.getElementById(describedId) : null;
       if (describedNode) {
-        var fullText = txt(describedNode).replace(/^Tên dịch vụ\s*/i, '').trim();
+        var fullText = txt(describedNode).replace(/^Tên dịch vụ\\s*/i, '').trim();
         var c = serviceCandidate(fullText, shown); if (c) candidates.push(c);
       }
     }
