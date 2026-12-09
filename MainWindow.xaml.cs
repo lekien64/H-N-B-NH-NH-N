@@ -2242,16 +2242,31 @@ namespace PatientAppointmentManager
                 return "Chưa xác định";
 
             string service = row.Table.Columns.Contains("Dịch vụ")
-                ? Convert.ToString(row["Dịch vụ"]).ToLowerInvariant()
+                ? Convert.ToString(row["Dịch vụ"])
                 : "";
+            string normalized = service.ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+            var chars = normalized.Where(c =>
+                System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) !=
+                System.Globalization.UnicodeCategory.NonSpacingMark).ToArray();
+            normalized = System.Text.RegularExpressions.Regex.Replace(
+                new string(chars).Replace('đ', 'd'), @"\s+", " ").Trim();
 
-            if (service.Contains("không tiêm") || service.Contains("khong tiem") ||
-                service.Contains("không sử dụng thuốc cản quang") ||
-                service.Contains("không dùng thuốc cản quang") ||
-                service.Contains("khong su dung thuoc can quang"))
+            // MRI: phủ định phải được xét trước khẳng định.
+            if (normalized.Contains("khong tiem chat tuong phan") ||
+                normalized.Contains("khong co chat tuong phan"))
                 return "Không tiêm";
 
-            if (service.Contains("tiêm") || service.Contains("tiem"))
+            if (normalized.Contains("co tiem chat tuong phan") ||
+                normalized.Contains("tiem chat tuong phan"))
+                return "Có tiêm";
+
+            if (normalized.Contains("khong tiem") ||
+                normalized.Contains("khong su dung thuoc can quang") ||
+                normalized.Contains("khong dung thuoc can quang"))
+                return "Không tiêm";
+
+            if (normalized.Contains("tiem") ||
+                normalized.Contains("su dung thuoc can quang"))
                 return "Có tiêm";
 
             return "Chưa xác định";
