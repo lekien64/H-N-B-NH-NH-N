@@ -1744,6 +1744,23 @@ namespace PatientAppointmentManager
             normalized = new string(chars).Replace('đ', 'd').Replace('Đ', 'd');
             normalized = System.Text.RegularExpressions.Regex.Replace(normalized, @"\s+", " ").Trim();
 
+            // MRI: bệnh viện mô tả thuốc tương phản, không dùng cụm "thuốc cản quang".
+            // Kiểm tra phủ định trước để không nhận nhầm "không có chất tương phản".
+            string[] mriNoTerms = {
+                "khong tiem chat tuong phan",
+                "khong co chat tuong phan"
+            };
+            foreach (string term in mriNoTerms)
+                if (normalized.Contains(term)) return "Không tiêm";
+
+            string[] mriYesTerms = {
+                "co tiem chat tuong phan",
+                "tiem chat tuong phan"
+            };
+            foreach (string term in mriYesTerms)
+                if (normalized.Contains(term)) return "Có tiêm";
+
+            // Giữ nguyên quy tắc CT hiện hành.
             string[] noTerms = {
                 "khong tiem", "khong dung thuoc can quang",
                 "khong su dung thuoc can quang", "khong tiem thuoc can quang",
