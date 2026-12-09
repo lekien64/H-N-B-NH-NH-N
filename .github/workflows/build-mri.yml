@@ -1,0 +1,55 @@
+name: Build MRI Contrast SoHenBN
+
+on:
+  push:
+    branches:
+      - feature/mri-contrast-classification
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore and build Release x64
+        shell: pwsh
+        run: |
+          msbuild PatientAppointmentManager.csproj /restore /m /p:Configuration=Release /p:Platform=x64 /p:PlatformTarget=x64 /p:Prefer32Bit=false /p:ContinuousIntegrationBuild=true
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed: $LASTEXITCODE" }
+
+      - name: Collect and package application
+        shell: pwsh
+        run: |
+          $root = $env:GITHUB_WORKSPACE
+          $exe = Get-ChildItem -Path $root -Recurse -File -Filter "SoHenBN.exe" |
+            Where-Object { $_.FullName -notmatch '[\\/](obj|\.git)[\\/]' } |
+            Sort-Object { if ($_.FullName -match '[\\/]bin[\\/]') { 0 } else { 1 } } |
+            Select-Object -First 1
+          if (-not $exe) { throw "Không tìm thấy SoHenBN.exe sau khi build." }
+
+          $publish = Join-Path $root "publish"
+          if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $publish | Out-Null
+          Copy-Item -Path (Join-Path $exe.DirectoryName '*') -Destination $publish -Recurse -Force
+
+          $required = @("CefSharp.dll", "CefSharp.Core.Runtime.dll", "CefSharp.Wpf.dll", "CefSharp.BrowserSubprocess.exe", "libcef.dll", "icudtl.dat")
+          $missing = @($required | Where-Object { -not (Test-Path (Join-Path $publish $_)) })
+          if ($missing.Count -gt 0) { throw "Thiếu thành phần CefSharp trong gói: $($missing -join ', ')" }
+
+          Compress-Archive -Path (Join-Path $publish '*') -DestinationPath (Join-Path $root "SoHenBN-MRI-Windows-x64.zip") -Force
+
+      - name: Upload stable single-PC ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoHenBN-MRI-Windows-x64
+          path: SoHenBN-MRI-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
