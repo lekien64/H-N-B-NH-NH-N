@@ -2846,73 +2846,8 @@ namespace PatientAppointmentManager
 
             try
             {
-                // Bộ đếm luôn dựa trên toàn bộ lịch trong khoảng ngày/buổi,
-                // không bị ảnh hưởng bởi bộ lọc tiêm hoặc tùy chọn ẩn lịch đã trả.
-                DataTable allData = Database.GetAppointments(
-                    from.Date, to.Date, shift, true, "Tất cả", _selectedCloudOrganizationId);
-
-                int totalCount = allData.Rows.Count;
-                int totalInjectionCount = 0;
-                int totalNoInjectionCount = 0;
-                int totalInjectionMorning = 0;
-                int totalInjectionAfternoon = 0;
-                int totalNoInjectionMorning = 0;
-                int totalNoInjectionAfternoon = 0;
-                int activeCount = 0;
-                int activeInjectionCount = 0;
-                int activeNoInjectionCount = 0;
-                int activeInjectionMorning = 0;
-                int activeInjectionAfternoon = 0;
-                int activeNoInjectionMorning = 0;
-                int activeNoInjectionAfternoon = 0;
-
-                foreach (DataRow row in allData.Rows)
-                {
-                    string category = GetInjectionCategory(row);
-                    string rowShift = row.Table.Columns.Contains("Buổi")
-                        ? Convert.ToString(row["Buổi"]).Trim()
-                        : "";
-                    bool isMorning = string.Equals(rowShift, "Sáng", StringComparison.OrdinalIgnoreCase);
-                    bool isAfternoon = string.Equals(rowShift, "Chiều", StringComparison.OrdinalIgnoreCase);
-                    bool isActive = Convert.ToString(row["Trạng thái"]) == "Đã hẹn";
-
-                    if (category == "Có tiêm")
-                    {
-                        totalInjectionCount++;
-                        if (isMorning) totalInjectionMorning++;
-                        else if (isAfternoon) totalInjectionAfternoon++;
-
-                        if (isActive)
-                        {
-                            activeCount++;
-                            activeInjectionCount++;
-                            if (isMorning) activeInjectionMorning++;
-                            else if (isAfternoon) activeInjectionAfternoon++;
-                        }
-                    }
-                    else if (category == "Không tiêm")
-                    {
-                        totalNoInjectionCount++;
-                        if (isMorning) totalNoInjectionMorning++;
-                        else if (isAfternoon) totalNoInjectionAfternoon++;
-
-                        if (isActive)
-                        {
-                            activeCount++;
-                            activeNoInjectionCount++;
-                            if (isMorning) activeNoInjectionMorning++;
-                            else if (isAfternoon) activeNoInjectionAfternoon++;
-                        }
-                    }
-                    else if (isActive)
-                    {
-                        // Ca chưa xác định loại tiêm vẫn thuộc tổng số ca còn hẹn.
-                        activeCount++;
-                    }
-                }
-
-                // Khi có từ khóa tìm kiếm, bỏ giới hạn ngày để tìm trên toàn bộ lịch hẹn.
-                // Các bộ lọc buổi, trạng thái trả hẹn và loại tiêm vẫn được giữ nguyên.
+                // Bộ đếm dùng đúng tập lịch đang được hiển thị: ngày, buổi,
+                // loại tiêm và tùy chọn bao gồm lịch đã trả hẹn.
                 DateTime visibleFrom = searchingAllDates ? new DateTime(1, 1, 1) : from.Date;
                 DateTime visibleTo = searchingAllDates ? new DateTime(9999, 12, 31) : to.Date;
 
@@ -2923,6 +2858,37 @@ namespace PatientAppointmentManager
                     IncludeReturnedCheck.IsChecked == true,
                     injectionFilter,
                     _selectedCloudOrganizationId);
+
+                int totalCount = visibleData.Rows.Count;
+                int totalInjectionCount = 0;
+                int totalNoInjectionCount = 0;
+                int totalInjectionMorning = 0;
+                int totalInjectionAfternoon = 0;
+                int totalNoInjectionMorning = 0;
+                int totalNoInjectionAfternoon = 0;
+
+                foreach (DataRow row in visibleData.Rows)
+                {
+                    string category = GetInjectionCategory(row);
+                    string rowShift = row.Table.Columns.Contains("Buổi")
+                        ? Convert.ToString(row["Buổi"]).Trim()
+                        : "";
+                    bool isMorning = string.Equals(rowShift, "Sáng", StringComparison.OrdinalIgnoreCase);
+                    bool isAfternoon = string.Equals(rowShift, "Chiều", StringComparison.OrdinalIgnoreCase);
+
+                    if (category == "Có tiêm")
+                    {
+                        totalInjectionCount++;
+                        if (isMorning) totalInjectionMorning++;
+                        else if (isAfternoon) totalInjectionAfternoon++;
+                    }
+                    else if (category == "Không tiêm")
+                    {
+                        totalNoInjectionCount++;
+                        if (isMorning) totalNoInjectionMorning++;
+                        else if (isAfternoon) totalNoInjectionAfternoon++;
+                    }
+                }
 
                 AddNormalizedSearchColumns(visibleData);
 
@@ -2938,13 +2904,6 @@ namespace PatientAppointmentManager
                 TotalInjectionAfternoonText.Text = totalInjectionAfternoon.ToString();
                 TotalNoInjectionMorningText.Text = totalNoInjectionMorning.ToString();
                 TotalNoInjectionAfternoonText.Text = totalNoInjectionAfternoon.ToString();
-                ActiveCountText.Text = activeCount + " ca";
-                ActiveInjectionCountText.Text = activeInjectionCount.ToString();
-                ActiveNoInjectionCountText.Text = activeNoInjectionCount.ToString();
-                ActiveInjectionMorningText.Text = activeInjectionMorning.ToString();
-                ActiveInjectionAfternoonText.Text = activeInjectionAfternoon.ToString();
-                ActiveNoInjectionMorningText.Text = activeNoInjectionMorning.ToString();
-                ActiveNoInjectionAfternoonText.Text = activeNoInjectionAfternoon.ToString();
             }
             catch (Exception ex)
             {
@@ -3115,17 +3074,10 @@ namespace PatientAppointmentManager
             TotalCountText.Text = "0 ca";
             TotalInjectionCountText.Text = "0";
             TotalNoInjectionCountText.Text = "0";
-            TotalInjectionMorningText.Text = "0";
-            TotalInjectionAfternoonText.Text = "0";
-            TotalNoInjectionMorningText.Text = "0";
-            TotalNoInjectionAfternoonText.Text = "0";
-            ActiveCountText.Text = "0 ca";
-            ActiveInjectionCountText.Text = "0";
-            ActiveNoInjectionCountText.Text = "0";
-            ActiveInjectionMorningText.Text = "0";
-            ActiveInjectionAfternoonText.Text = "0";
-            ActiveNoInjectionMorningText.Text = "0";
-            ActiveNoInjectionAfternoonText.Text = "0";
+            TotalInjectionMorningText.Text = "0 ca";
+            TotalInjectionAfternoonText.Text = "0 ca";
+            TotalNoInjectionMorningText.Text = "0 ca";
+            TotalNoInjectionAfternoonText.Text = "0 ca";
             _appointmentsView = null;
             AppointmentsGrid.ItemsSource = null;
         }
