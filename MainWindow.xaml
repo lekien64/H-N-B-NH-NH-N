@@ -363,6 +363,7 @@
         </Grid>
        </Border>
       </Grid>
+     </Grid>
      </Border>
 
     <DataGrid x:Name="AppointmentsGrid" LoadingRow="AppointmentsGrid_LoadingRow" Sorting="AppointmentsGrid_Sorting"
