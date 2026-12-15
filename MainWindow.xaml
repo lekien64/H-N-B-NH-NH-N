@@ -290,23 +290,47 @@
       <StackPanel Grid.Column="0" Margin="0,0,12,0">
        <TextBlock Text="TỔNG SỐ CA" FontSize="11" FontWeight="SemiBold" Foreground="#526C70"/>
        <TextBlock x:Name="TotalCountText" Text="0 ca" FontSize="22" FontWeight="Bold" Foreground="#24514D"/>
-       <WrapPanel Margin="0,5,0,0">
-        <TextBlock Text="Có tiêm: " Foreground="#526C70" FontSize="12"/>
-        <TextBlock x:Name="TotalInjectionCountText" Text="0" FontWeight="SemiBold" Foreground="#24514D" FontSize="12"/>
-        <TextBlock Text="   Không tiêm: " Foreground="#526C70" FontSize="12" Margin="12,0,0,0"/>
-        <TextBlock x:Name="TotalNoInjectionCountText" Text="0" FontWeight="SemiBold" Foreground="#24514D" FontSize="12"/>
-       </WrapPanel>
+       <StackPanel Margin="0,5,0,0">
+        <WrapPanel>
+         <TextBlock Text="Có tiêm: " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="TotalInjectionCountText" Text="0" FontWeight="SemiBold" Foreground="#24514D" FontSize="12"/>
+         <TextBlock Text=" ca | Sáng " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="TotalInjectionMorningText" Text="0" FontWeight="SemiBold" Foreground="#24514D" FontSize="12"/>
+         <TextBlock Text=" | Chiều " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="TotalInjectionAfternoonText" Text="0" FontWeight="SemiBold" Foreground="#24514D" FontSize="12"/>
+        </WrapPanel>
+        <WrapPanel Margin="0,3,0,0">
+         <TextBlock Text="Không tiêm: " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="TotalNoInjectionCountText" Text="0" FontWeight="SemiBold" Foreground="#24514D" FontSize="12"/>
+         <TextBlock Text=" ca | Sáng " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="TotalNoInjectionMorningText" Text="0" FontWeight="SemiBold" Foreground="#24514D" FontSize="12"/>
+         <TextBlock Text=" | Chiều " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="TotalNoInjectionAfternoonText" Text="0" FontWeight="SemiBold" Foreground="#24514D" FontSize="12"/>
+        </WrapPanel>
+       </StackPanel>
       </StackPanel>
 
       <StackPanel Grid.Column="1" Margin="12,0,0,0">
        <TextBlock Text="SỐ CA CÒN HẸN" FontSize="11" FontWeight="SemiBold" Foreground="#526C70"/>
        <TextBlock x:Name="ActiveCountText" Text="0 ca" FontSize="22" FontWeight="Bold" Foreground="#147D78"/>
-       <WrapPanel Margin="0,5,0,0">
-        <TextBlock Text="Có tiêm: " Foreground="#526C70" FontSize="12"/>
-        <TextBlock x:Name="ActiveInjectionCountText" Text="0" FontWeight="SemiBold" Foreground="#147D78" FontSize="12"/>
-        <TextBlock Text="   Không tiêm: " Foreground="#526C70" FontSize="12" Margin="12,0,0,0"/>
-        <TextBlock x:Name="ActiveNoInjectionCountText" Text="0" FontWeight="SemiBold" Foreground="#147D78" FontSize="12"/>
-       </WrapPanel>
+       <StackPanel Margin="0,5,0,0">
+        <WrapPanel>
+         <TextBlock Text="Có tiêm: " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="ActiveInjectionCountText" Text="0" FontWeight="SemiBold" Foreground="#147D78" FontSize="12"/>
+         <TextBlock Text=" ca | Sáng " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="ActiveInjectionMorningText" Text="0" FontWeight="SemiBold" Foreground="#147D78" FontSize="12"/>
+         <TextBlock Text=" | Chiều " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="ActiveInjectionAfternoonText" Text="0" FontWeight="SemiBold" Foreground="#147D78" FontSize="12"/>
+        </WrapPanel>
+        <WrapPanel Margin="0,3,0,0">
+         <TextBlock Text="Không tiêm: " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="ActiveNoInjectionCountText" Text="0" FontWeight="SemiBold" Foreground="#147D78" FontSize="12"/>
+         <TextBlock Text=" ca | Sáng " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="ActiveNoInjectionMorningText" Text="0" FontWeight="SemiBold" Foreground="#147D78" FontSize="12"/>
+         <TextBlock Text=" | Chiều " Foreground="#526C70" FontSize="12"/>
+         <TextBlock x:Name="ActiveNoInjectionAfternoonText" Text="0" FontWeight="SemiBold" Foreground="#147D78" FontSize="12"/>
+        </WrapPanel>
+       </StackPanel>
       </StackPanel>
      </Grid>
     </Border>
