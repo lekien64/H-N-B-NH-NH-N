@@ -99,7 +99,7 @@
       </ComboBox>
      </DockPanel>
 
-     <Border Grid.Row="1"
+     <Border Grid.Row="0"
              Background="White"
              CornerRadius="15"
              BorderBrush="#D5E7E8"
@@ -211,20 +211,9 @@
     <Grid.RowDefinitions>
      <RowDefinition Height="Auto"/>
      <RowDefinition Height="Auto"/>
-     <RowDefinition Height="Auto"/>
      <RowDefinition Height="*"/>
      <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
-
-    <StackPanel Grid.Row="0">
-     <TextBlock Text="Lịch đã hẹn"
-                FontSize="25"
-                FontWeight="Bold"
-                Foreground="#18333D"/>
-     <TextBlock Text="Tra cứu, lọc và kiểm soát số ca đã xếp lịch."
-                Foreground="#637780"
-                Margin="0,6,0,18"/>
-    </StackPanel>
 
     <Border Grid.Row="1"
             Background="White"
@@ -276,98 +265,62 @@
      </Grid>
     </Border>
 
-    <Border Grid.Row="2" Margin="0,0,0,14" Background="#F4F8F7"
-            BorderBrush="#DCE8E5" BorderThickness="1" CornerRadius="12" Padding="14,11">
+    <Border Grid.Row="1" Margin="0,0,0,8" Background="#F4F8F7"
+             BorderBrush="#DCE8E5" BorderThickness="1" CornerRadius="10" Padding="10,7">
      <Grid>
       <Grid.RowDefinitions>
        <RowDefinition Height="Auto"/>
        <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
-      <DockPanel Grid.Row="0" LastChildFill="False" Margin="2,0,2,10">
-       <TextBlock Text="SỐ CA" FontSize="12" FontWeight="Bold"
-                  Foreground="#58716D" VerticalAlignment="Center"/>
-       <TextBlock x:Name="TotalCountText" Text="0 ca" FontSize="22"
-                  FontWeight="Bold" Foreground="#126E63"
-                  DockPanel.Dock="Right"/>
-      </DockPanel>
+      <TextBlock x:Name="TotalCountText" Grid.Row="0" Text="0 ca"
+                 FontSize="20" FontWeight="Bold" Foreground="#18333D"
+                 HorizontalAlignment="Right" Margin="0,0,2,5"/>
       <Grid Grid.Row="1">
        <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="8"/>
         <ColumnDefinition Width="*"/>
        </Grid.ColumnDefinitions>
        <Border Grid.Column="0" Background="#E5F2ED" BorderBrush="#D2E7DE"
-               BorderThickness="1" CornerRadius="9" Padding="12,9">
+               BorderThickness="1" CornerRadius="7" Padding="9,6">
         <Grid>
-         <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-         </Grid.RowDefinitions>
-         <DockPanel Grid.Row="0" Margin="0,0,0,7">
-          <TextBlock Text="●  CÓ TIÊM" FontSize="12" FontWeight="Bold"
-                     Foreground="#167B68" VerticalAlignment="Center"/>
-          <TextBlock x:Name="TotalInjectionCountText" Text="0"
-                     FontSize="19" FontWeight="Bold" Foreground="#126653"
-                     DockPanel.Dock="Right"/>
-         </DockPanel>
-         <Border Grid.Row="1" Background="#F7FBF9" CornerRadius="6" Padding="8,6" Margin="0,0,0,4">
-          <DockPanel>
-           <TextBlock Text="Sáng" FontSize="12" Foreground="#526C65"/>
-           <TextBlock x:Name="TotalInjectionMorningText" Text="0 ca"
-                      FontSize="13" FontWeight="SemiBold" Foreground="#145C50"
-                      DockPanel.Dock="Right"/>
-          </DockPanel>
-         </Border>
-         <Border Grid.Row="2" Background="#F7FBF9" CornerRadius="6" Padding="8,6">
-          <DockPanel>
-           <TextBlock Text="Chiều" FontSize="12" Foreground="#526C65"/>
-           <TextBlock x:Name="TotalInjectionAfternoonText" Text="0 ca"
-                      FontSize="13" FontWeight="SemiBold" Foreground="#145C50"
-                      DockPanel.Dock="Right"/>
-          </DockPanel>
-         </Border>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="●  CÓ TIÊM" FontSize="13" FontWeight="Bold" Foreground="#167B68"/>
+          <TextBlock x:Name="TotalInjectionCountText" Text="0" Margin="7,0,0,0"
+                     FontSize="17" FontWeight="Bold" Foreground="#126653"/>
+         </StackPanel>
+         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <TextBlock Text="Sáng " FontSize="12.5" Foreground="#526C65"/>
+          <TextBlock x:Name="TotalInjectionMorningText" Text="0" FontSize="13" FontWeight="SemiBold" Foreground="#145C50"/>
+          <TextBlock Text="    Chiều " FontSize="12.5" Foreground="#526C65"/>
+          <TextBlock x:Name="TotalInjectionAfternoonText" Text="0" FontSize="13" FontWeight="SemiBold" Foreground="#145C50"/>
+         </StackPanel>
         </Grid>
        </Border>
-       <Border Grid.Column="2" Background="#EEF1F3" BorderBrush="#DDE3E6"
-               BorderThickness="1" CornerRadius="9" Padding="12,9">
+       <Border Grid.Column="2" Background="#EAF0F5" BorderBrush="#D8E2EA"
+               BorderThickness="1" CornerRadius="7" Padding="9,6">
         <Grid>
-         <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-         </Grid.RowDefinitions>
-         <DockPanel Grid.Row="0" Margin="0,0,0,7">
-          <TextBlock Text="○  KHÔNG TIÊM" FontSize="12" FontWeight="Bold"
-                     Foreground="#52636B" VerticalAlignment="Center"/>
-          <TextBlock x:Name="TotalNoInjectionCountText" Text="0"
-                     FontSize="19" FontWeight="Bold" Foreground="#37474F"
-                     DockPanel.Dock="Right"/>
-         </DockPanel>
-         <Border Grid.Row="1" Background="#FAFBFC" CornerRadius="6" Padding="8,6" Margin="0,0,0,4">
-          <DockPanel>
-           <TextBlock Text="Sáng" FontSize="12" Foreground="#58666B"/>
-           <TextBlock x:Name="TotalNoInjectionMorningText" Text="0 ca"
-                      FontSize="13" FontWeight="SemiBold" Foreground="#37474F"
-                      DockPanel.Dock="Right"/>
-          </DockPanel>
-         </Border>
-         <Border Grid.Row="2" Background="#FAFBFC" CornerRadius="6" Padding="8,6">
-          <DockPanel>
-           <TextBlock Text="Chiều" FontSize="12" Foreground="#58666B"/>
-           <TextBlock x:Name="TotalNoInjectionAfternoonText" Text="0 ca"
-                      FontSize="13" FontWeight="SemiBold" Foreground="#37474F"
-                      DockPanel.Dock="Right"/>
-          </DockPanel>
-         </Border>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="●  KHÔNG TIÊM" FontSize="13" FontWeight="Bold" Foreground="#3984D6"/>
+          <TextBlock x:Name="TotalNoInjectionCountText" Text="0" Margin="7,0,0,0"
+                     FontSize="17" FontWeight="Bold" Foreground="#2869A8"/>
+         </StackPanel>
+         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <TextBlock Text="Sáng " FontSize="12.5" Foreground="#526C78"/>
+          <TextBlock x:Name="TotalNoInjectionMorningText" Text="0" FontSize="13" FontWeight="SemiBold" Foreground="#2869A8"/>
+          <TextBlock Text="    Chiều " FontSize="12.5" Foreground="#526C78"/>
+          <TextBlock x:Name="TotalNoInjectionAfternoonText" Text="0" FontSize="13" FontWeight="SemiBold" Foreground="#2869A8"/>
+         </StackPanel>
         </Grid>
        </Border>
       </Grid>
      </Grid>
-     </Border>
+    </Border>
 
     <DataGrid x:Name="AppointmentsGrid" LoadingRow="AppointmentsGrid_LoadingRow" Sorting="AppointmentsGrid_Sorting"
-              Grid.Row="3"
+              Grid.Row="2"
               AutoGenerateColumns="False"
               IsReadOnly="True"
               CanUserAddRows="False"
@@ -376,7 +329,7 @@
               HeadersVisibility="Column"
               RowHeight="34" FontSize="13.5"/>
 
-    <StackPanel Grid.Row="4"
+    <StackPanel Grid.Row="3"
                 Orientation="Horizontal"
                 HorizontalAlignment="Right"
                 Margin="0,12,0,0">
