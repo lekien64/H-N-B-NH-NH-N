@@ -265,78 +265,86 @@
      </Grid>
     </Border>
 
-    <Border Grid.Row="1" Width="560" MaxWidth="600" HorizontalAlignment="Left"
+    <Border Grid.Row="1" Width="570" MaxWidth="600" HorizontalAlignment="Left"
              Margin="0,0,0,8" Background="#F4F8F7"
-             BorderBrush="#DCE8E5" BorderThickness="1" CornerRadius="9" Padding="10,7">
+             BorderBrush="#DCE8E5" BorderThickness="1" CornerRadius="9" Padding="9,7">
      <Grid>
       <Grid.RowDefinitions>
-       <RowDefinition Height="Auto"/>
        <RowDefinition Height="Auto"/>
        <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
       <TextBlock x:Name="TotalCountText" Grid.Row="0" Text="0 ca"
                  FontSize="18" FontWeight="Bold" Foreground="#18333D"
-                 HorizontalAlignment="Left" Margin="1,0,0,5"/>
-      <Border Grid.Row="1" Background="#E5F2ED" BorderBrush="#D2E7DE"
-              BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,4">
-       <Grid>
-        <Grid.ColumnDefinitions>
-         <ColumnDefinition Width="150"/>
-         <ColumnDefinition Width="42"/>
-         <ColumnDefinition Width="*"/>
-         <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
-        <TextBlock Text="●  CÓ TIÊM" Grid.Column="0" FontSize="12.5"
-                   FontWeight="Bold" Foreground="#167B68" VerticalAlignment="Center"/>
-        <TextBlock x:Name="TotalInjectionCountText" Grid.Column="1" Text="0"
-                   FontSize="15" FontWeight="Bold" Foreground="#126653"
-                   VerticalAlignment="Center" HorizontalAlignment="Center"/>
-        <Grid Grid.Column="2" VerticalAlignment="Center">
-         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-         <TextBlock Text="Sáng" FontSize="12" Foreground="#526C65" VerticalAlignment="Center"/>
-         <TextBlock x:Name="TotalInjectionMorningText" Grid.Column="1" Text="0"
-                    FontSize="12.5" FontWeight="SemiBold" Foreground="#145C50"
-                    VerticalAlignment="Center" Margin="5,0,0,0"/>
+                 HorizontalAlignment="Left" Margin="1,0,0,6"/>
+      <Grid Grid.Row="1">
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="8"/>
+        <ColumnDefinition Width="*"/>
+       </Grid.ColumnDefinitions>
+       <Border Grid.Column="0" Background="#E5F2ED" BorderBrush="#D2E7DE"
+               BorderThickness="1" CornerRadius="6" Padding="8,7">
+        <Grid VerticalAlignment="Center">
+         <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="24"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="*"/>
+         </Grid.ColumnDefinitions>
+         <TextBlock Text="● CÓ TIÊM" Grid.Column="0" FontSize="12"
+                    FontWeight="Bold" Foreground="#167B68" VerticalAlignment="Center"
+                    Margin="0,0,5,0"/>
+         <TextBlock x:Name="TotalInjectionCountText" Grid.Column="1" Text="0"
+                    FontSize="15" FontWeight="Bold" Foreground="#126653"
+                    VerticalAlignment="Center" HorizontalAlignment="Center"/>
+         <Grid Grid.Column="2" Margin="7,0,2,0" VerticalAlignment="Center">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="Sáng" FontSize="11.5" Foreground="#526C65" VerticalAlignment="Center"/>
+          <TextBlock x:Name="TotalInjectionMorningText" Grid.Column="1" Text="0"
+                     FontSize="12.5" FontWeight="SemiBold" Foreground="#145C50"
+                     VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0"/>
+         </Grid>
+         <Grid Grid.Column="3" Margin="5,0,0,0" VerticalAlignment="Center">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="Chiều" FontSize="11.5" Foreground="#526C65" VerticalAlignment="Center"/>
+          <TextBlock x:Name="TotalInjectionAfternoonText" Grid.Column="1" Text="0"
+                     FontSize="12.5" FontWeight="SemiBold" Foreground="#145C50"
+                     VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0"/>
+         </Grid>
         </Grid>
-        <Grid Grid.Column="3" VerticalAlignment="Center">
-         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-         <TextBlock Text="Chiều" FontSize="12" Foreground="#526C65" VerticalAlignment="Center"/>
-         <TextBlock x:Name="TotalInjectionAfternoonText" Grid.Column="1" Text="0"
-                    FontSize="12.5" FontWeight="SemiBold" Foreground="#145C50"
-                    VerticalAlignment="Center" Margin="5,0,0,0"/>
+       </Border>
+       <Border Grid.Column="2" Background="#EAF0F5" BorderBrush="#D8E2EA"
+               BorderThickness="1" CornerRadius="6" Padding="8,7">
+        <Grid VerticalAlignment="Center">
+         <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="24"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="*"/>
+         </Grid.ColumnDefinitions>
+         <TextBlock Text="● KHÔNG TIÊM" Grid.Column="0" FontSize="12"
+                    FontWeight="Bold" Foreground="#3984D6" VerticalAlignment="Center"
+                    Margin="0,0,5,0"/>
+         <TextBlock x:Name="TotalNoInjectionCountText" Grid.Column="1" Text="0"
+                    FontSize="15" FontWeight="Bold" Foreground="#2869A8"
+                    VerticalAlignment="Center" HorizontalAlignment="Center"/>
+         <Grid Grid.Column="2" Margin="7,0,2,0" VerticalAlignment="Center">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="Sáng" FontSize="11.5" Foreground="#526C78" VerticalAlignment="Center"/>
+          <TextBlock x:Name="TotalNoInjectionMorningText" Grid.Column="1" Text="0"
+                     FontSize="12.5" FontWeight="SemiBold" Foreground="#2869A8"
+                     VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0"/>
+         </Grid>
+         <Grid Grid.Column="3" Margin="5,0,0,0" VerticalAlignment="Center">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <TextBlock Text="Chiều" FontSize="11.5" Foreground="#526C78" VerticalAlignment="Center"/>
+          <TextBlock x:Name="TotalNoInjectionAfternoonText" Grid.Column="1" Text="0"
+                     FontSize="12.5" FontWeight="SemiBold" Foreground="#2869A8"
+                     VerticalAlignment="Center" HorizontalAlignment="Left" Margin="4,0,0,0"/>
+         </Grid>
         </Grid>
-       </Grid>
-      </Border>
-      <Border Grid.Row="2" Background="#EAF0F5" BorderBrush="#D8E2EA"
-              BorderThickness="1" CornerRadius="6" Padding="8,5">
-       <Grid>
-        <Grid.ColumnDefinitions>
-         <ColumnDefinition Width="150"/>
-         <ColumnDefinition Width="42"/>
-         <ColumnDefinition Width="*"/>
-         <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
-        <TextBlock Text="●  KHÔNG TIÊM" Grid.Column="0" FontSize="12.5"
-                   FontWeight="Bold" Foreground="#3984D6" VerticalAlignment="Center"/>
-        <TextBlock x:Name="TotalNoInjectionCountText" Grid.Column="1" Text="0"
-                   FontSize="15" FontWeight="Bold" Foreground="#2869A8"
-                   VerticalAlignment="Center" HorizontalAlignment="Center"/>
-        <Grid Grid.Column="2" VerticalAlignment="Center">
-         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-         <TextBlock Text="Sáng" FontSize="12" Foreground="#526C78" VerticalAlignment="Center"/>
-         <TextBlock x:Name="TotalNoInjectionMorningText" Grid.Column="1" Text="0"
-                    FontSize="12.5" FontWeight="SemiBold" Foreground="#2869A8"
-                    VerticalAlignment="Center" Margin="5,0,0,0"/>
-        </Grid>
-        <Grid Grid.Column="3" VerticalAlignment="Center">
-         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-         <TextBlock Text="Chiều" FontSize="12" Foreground="#526C78" VerticalAlignment="Center"/>
-         <TextBlock x:Name="TotalNoInjectionAfternoonText" Grid.Column="1" Text="0"
-                    FontSize="12.5" FontWeight="SemiBold" Foreground="#2869A8"
-                    VerticalAlignment="Center" Margin="5,0,0,0"/>
-        </Grid>
-       </Grid>
-      </Border>
+       </Border>
+      </Grid>
      </Grid>
     </Border>
 
