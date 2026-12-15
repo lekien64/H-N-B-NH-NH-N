@@ -215,12 +215,12 @@
      <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <Border Grid.Row="1"
+    <Border Grid.Row="0"
             Background="White"
             CornerRadius="16"
             BorderBrush="#D7E8E9" BorderThickness="1"
-            Padding="16"
-            Margin="0,0,0,14">
+            Padding="12"
+            Margin="0,0,0,8">
      <Grid>
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid.ColumnDefinitions>
