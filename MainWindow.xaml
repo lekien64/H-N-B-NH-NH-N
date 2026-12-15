@@ -276,137 +276,94 @@
      </Grid>
     </Border>
 
-    <Grid Grid.Row="2" Margin="0,0,0,14">
-     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*"/>
-      <ColumnDefinition Width="14"/>
-      <ColumnDefinition Width="*"/>
-     </Grid.ColumnDefinitions>
-
-     <!-- Total appointments -->
-     <Border Grid.Column="0" Background="#F3F7F8" CornerRadius="12"
-             BorderBrush="#DCE7E9" BorderThickness="1" Padding="14">
-      <Grid>
-       <Grid.RowDefinitions>
-        <RowDefinition Height="Auto"/>
-        <RowDefinition Height="Auto"/>
-        <RowDefinition Height="Auto"/>
-       </Grid.RowDefinitions>
-       <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
-        <TextBlock Text="TỔNG SỐ CA" FontSize="12" FontWeight="Bold"
-                   Foreground="#526C70" VerticalAlignment="Center"/>
-        <TextBlock x:Name="TotalCountText" Text="0 ca" FontSize="20"
-                   FontWeight="Bold" Foreground="#183F43"
-                   DockPanel.Dock="Right"/>
-       </DockPanel>
-       <Grid Grid.Row="1" Margin="0,0,0,3">
-        <Grid.ColumnDefinitions>
-         <ColumnDefinition Width="1.45*"/>
-         <ColumnDefinition Width="0.8*"/>
-         <ColumnDefinition Width="0.8*"/>
-         <ColumnDefinition Width="0.8*"/>
-        </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Text="PHÂN LOẠI" FontSize="10"
-                   FontWeight="SemiBold" Foreground="#829397"/>
-        <TextBlock Grid.Column="1" Text="TỔNG" FontSize="10"
-                   FontWeight="SemiBold" Foreground="#829397" TextAlignment="Center"/>
-        <TextBlock Grid.Column="2" Text="SÁNG" FontSize="10"
-                   FontWeight="SemiBold" Foreground="#829397" TextAlignment="Center"/>
-        <TextBlock Grid.Column="3" Text="CHIỀU" FontSize="10"
-                   FontWeight="SemiBold" Foreground="#829397" TextAlignment="Center"/>
-       </Grid>
-       <Grid Grid.Row="2">
-        <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="32"/></Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-         <ColumnDefinition Width="1.45*"/>
-         <ColumnDefinition Width="0.8*"/>
-         <ColumnDefinition Width="0.8*"/>
-         <ColumnDefinition Width="0.8*"/>
-        </Grid.ColumnDefinitions>
-        <Border Grid.Row="0" Grid.ColumnSpan="4" Background="#E8F3F0" CornerRadius="6"/>
-        <TextBlock Grid.Row="0" Grid.Column="0" Text="●  Có tiêm" Foreground="#167B68"
-                   FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
-        <TextBlock x:Name="TotalInjectionCountText" Grid.Row="0" Grid.Column="1" Text="0"
-                   Foreground="#145C50" FontSize="14" FontWeight="Bold" TextAlignment="Center" VerticalAlignment="Center"/>
-        <TextBlock x:Name="TotalInjectionMorningText" Grid.Row="0" Grid.Column="2" Text="0"
-                   Foreground="#145C50" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center"/>
-        <TextBlock x:Name="TotalInjectionAfternoonText" Grid.Row="0" Grid.Column="3" Text="0"
-                   Foreground="#145C50" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center"/>
-        <Border Grid.Row="1" Grid.ColumnSpan="4" Background="#F0F1F2" CornerRadius="6" Margin="0,3,0,0"/>
-        <TextBlock Grid.Row="1" Grid.Column="0" Text="○  Không tiêm" Foreground="#58666B"
-                   FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,3,0,0"/>
-        <TextBlock x:Name="TotalNoInjectionCountText" Grid.Row="1" Grid.Column="1" Text="0"
-                   Foreground="#37474F" FontSize="14" FontWeight="Bold" TextAlignment="Center" VerticalAlignment="Center" Margin="0,3,0,0"/>
-        <TextBlock x:Name="TotalNoInjectionMorningText" Grid.Row="1" Grid.Column="2" Text="0"
-                   Foreground="#37474F" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" Margin="0,3,0,0"/>
-        <TextBlock x:Name="TotalNoInjectionAfternoonText" Grid.Row="1" Grid.Column="3" Text="0"
-                   Foreground="#37474F" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" Margin="0,3,0,0"/>
-       </Grid>
-      </Grid>
-     </Border>
-
-     <!-- Active appointments -->
-     <Border Grid.Column="2" Background="#EFF7F5" CornerRadius="12"
-             BorderBrush="#CFE4DE" BorderThickness="1" Padding="14">
-      <Grid>
-       <Grid.RowDefinitions>
-        <RowDefinition Height="Auto"/>
-        <RowDefinition Height="Auto"/>
-        <RowDefinition Height="Auto"/>
-       </Grid.RowDefinitions>
-       <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,8">
-        <TextBlock Text="SỐ CA CÒN HẸN" FontSize="12" FontWeight="Bold"
-                   Foreground="#39736A" VerticalAlignment="Center"/>
-        <TextBlock x:Name="ActiveCountText" Text="0 ca" FontSize="20"
-                   FontWeight="Bold" Foreground="#087F72"
-                   DockPanel.Dock="Right"/>
-       </DockPanel>
-       <Grid Grid.Row="1" Margin="0,0,0,3">
-        <Grid.ColumnDefinitions>
-         <ColumnDefinition Width="1.45*"/>
-         <ColumnDefinition Width="0.8*"/>
-         <ColumnDefinition Width="0.8*"/>
-         <ColumnDefinition Width="0.8*"/>
-        </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Text="PHÂN LOẠI" FontSize="10"
-                   FontWeight="SemiBold" Foreground="#829397"/>
-        <TextBlock Grid.Column="1" Text="TỔNG" FontSize="10"
-                   FontWeight="SemiBold" Foreground="#829397" TextAlignment="Center"/>
-        <TextBlock Grid.Column="2" Text="SÁNG" FontSize="10"
-                   FontWeight="SemiBold" Foreground="#829397" TextAlignment="Center"/>
-        <TextBlock Grid.Column="3" Text="CHIỀU" FontSize="10"
-                   FontWeight="SemiBold" Foreground="#829397" TextAlignment="Center"/>
-       </Grid>
-       <Grid Grid.Row="2">
-        <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="32"/></Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-         <ColumnDefinition Width="1.45*"/>
-         <ColumnDefinition Width="0.8*"/>
-         <ColumnDefinition Width="0.8*"/>
-         <ColumnDefinition Width="0.8*"/>
-        </Grid.ColumnDefinitions>
-        <Border Grid.Row="0" Grid.ColumnSpan="4" Background="#DDF0EA" CornerRadius="6"/>
-        <TextBlock Grid.Row="0" Grid.Column="0" Text="●  Có tiêm" Foreground="#167B68"
-                   FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
-        <TextBlock x:Name="ActiveInjectionCountText" Grid.Row="0" Grid.Column="1" Text="0"
-                   Foreground="#087F72" FontSize="14" FontWeight="Bold" TextAlignment="Center" VerticalAlignment="Center"/>
-        <TextBlock x:Name="ActiveInjectionMorningText" Grid.Row="0" Grid.Column="2" Text="0"
-                   Foreground="#087F72" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center"/>
-        <TextBlock x:Name="ActiveInjectionAfternoonText" Grid.Row="0" Grid.Column="3" Text="0"
-                   Foreground="#087F72" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center"/>
-        <Border Grid.Row="1" Grid.ColumnSpan="4" Background="#E8EEEC" CornerRadius="6" Margin="0,3,0,0"/>
-        <TextBlock Grid.Row="1" Grid.Column="0" Text="○  Không tiêm" Foreground="#58666B"
-                   FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,3,0,0"/>
-        <TextBlock x:Name="ActiveNoInjectionCountText" Grid.Row="1" Grid.Column="1" Text="0"
-                   Foreground="#37474F" FontSize="14" FontWeight="Bold" TextAlignment="Center" VerticalAlignment="Center" Margin="0,3,0,0"/>
-        <TextBlock x:Name="ActiveNoInjectionMorningText" Grid.Row="1" Grid.Column="2" Text="0"
-                   Foreground="#37474F" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" Margin="0,3,0,0"/>
-        <TextBlock x:Name="ActiveNoInjectionAfternoonText" Grid.Row="1" Grid.Column="3" Text="0"
-                   Foreground="#37474F" FontSize="14" FontWeight="SemiBold" TextAlignment="Center" VerticalAlignment="Center" Margin="0,3,0,0"/>
+    <Border Grid.Row="2" Margin="0,0,0,14" Background="#F4F8F7"
+            BorderBrush="#DCE8E5" BorderThickness="1" CornerRadius="12" Padding="14,11">
+     <Grid>
+      <Grid.RowDefinitions>
+       <RowDefinition Height="Auto"/>
+       <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <DockPanel Grid.Row="0" LastChildFill="False" Margin="2,0,2,10">
+       <TextBlock Text="SỐ CA" FontSize="12" FontWeight="Bold"
+                  Foreground="#58716D" VerticalAlignment="Center"/>
+       <TextBlock x:Name="TotalCountText" Text="0 ca" FontSize="22"
+                  FontWeight="Bold" Foreground="#126E63"
+                  DockPanel.Dock="Right"/>
+      </DockPanel>
+      <Grid Grid.Row="1">
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="*"/>
+       </Grid.ColumnDefinitions>
+       <Border Grid.Column="0" Background="#E5F2ED" BorderBrush="#D2E7DE"
+               BorderThickness="1" CornerRadius="9" Padding="12,9">
+        <Grid>
+         <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+         </Grid.RowDefinitions>
+         <DockPanel Grid.Row="0" Margin="0,0,0,7">
+          <TextBlock Text="●  CÓ TIÊM" FontSize="12" FontWeight="Bold"
+                     Foreground="#167B68" VerticalAlignment="Center"/>
+          <TextBlock x:Name="TotalInjectionCountText" Text="0"
+                     FontSize="19" FontWeight="Bold" Foreground="#126653"
+                     DockPanel.Dock="Right"/>
+         </DockPanel>
+         <Border Grid.Row="1" Background="#F7FBF9" CornerRadius="6" Padding="8,6" Margin="0,0,0,4">
+          <DockPanel>
+           <TextBlock Text="Sáng" FontSize="12" Foreground="#526C65"/>
+           <TextBlock x:Name="TotalInjectionMorningText" Text="0 ca"
+                      FontSize="13" FontWeight="SemiBold" Foreground="#145C50"
+                      DockPanel.Dock="Right"/>
+          </DockPanel>
+         </Border>
+         <Border Grid.Row="2" Background="#F7FBF9" CornerRadius="6" Padding="8,6">
+          <DockPanel>
+           <TextBlock Text="Chiều" FontSize="12" Foreground="#526C65"/>
+           <TextBlock x:Name="TotalInjectionAfternoonText" Text="0 ca"
+                      FontSize="13" FontWeight="SemiBold" Foreground="#145C50"
+                      DockPanel.Dock="Right"/>
+          </DockPanel>
+         </Border>
+        </Grid>
+       </Border>
+       <Border Grid.Column="2" Background="#EEF1F3" BorderBrush="#DDE3E6"
+               BorderThickness="1" CornerRadius="9" Padding="12,9">
+        <Grid>
+         <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+         </Grid.RowDefinitions>
+         <DockPanel Grid.Row="0" Margin="0,0,0,7">
+          <TextBlock Text="○  KHÔNG TIÊM" FontSize="12" FontWeight="Bold"
+                     Foreground="#52636B" VerticalAlignment="Center"/>
+          <TextBlock x:Name="TotalNoInjectionCountText" Text="0"
+                     FontSize="19" FontWeight="Bold" Foreground="#37474F"
+                     DockPanel.Dock="Right"/>
+         </DockPanel>
+         <Border Grid.Row="1" Background="#FAFBFC" CornerRadius="6" Padding="8,6" Margin="0,0,0,4">
+          <DockPanel>
+           <TextBlock Text="Sáng" FontSize="12" Foreground="#58666B"/>
+           <TextBlock x:Name="TotalNoInjectionMorningText" Text="0 ca"
+                      FontSize="13" FontWeight="SemiBold" Foreground="#37474F"
+                      DockPanel.Dock="Right"/>
+          </DockPanel>
+         </Border>
+         <Border Grid.Row="2" Background="#FAFBFC" CornerRadius="6" Padding="8,6">
+          <DockPanel>
+           <TextBlock Text="Chiều" FontSize="12" Foreground="#58666B"/>
+           <TextBlock x:Name="TotalNoInjectionAfternoonText" Text="0 ca"
+                      FontSize="13" FontWeight="SemiBold" Foreground="#37474F"
+                      DockPanel.Dock="Right"/>
+          </DockPanel>
+         </Grid>
+        </Border>
        </Grid>
       </Grid>
      </Border>
-    </Grid>
 
     <DataGrid x:Name="AppointmentsGrid" LoadingRow="AppointmentsGrid_LoadingRow" Sorting="AppointmentsGrid_Sorting"
               Grid.Row="3"
