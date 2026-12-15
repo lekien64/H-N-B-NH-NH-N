@@ -2854,31 +2854,54 @@ namespace PatientAppointmentManager
                 int totalCount = allData.Rows.Count;
                 int totalInjectionCount = 0;
                 int totalNoInjectionCount = 0;
+                int totalInjectionMorning = 0;
+                int totalInjectionAfternoon = 0;
+                int totalNoInjectionMorning = 0;
+                int totalNoInjectionAfternoon = 0;
                 int activeCount = 0;
                 int activeInjectionCount = 0;
                 int activeNoInjectionCount = 0;
+                int activeInjectionMorning = 0;
+                int activeInjectionAfternoon = 0;
+                int activeNoInjectionMorning = 0;
+                int activeNoInjectionAfternoon = 0;
 
                 foreach (DataRow row in allData.Rows)
                 {
                     string category = GetInjectionCategory(row);
+                    string rowShift = row.Table.Columns.Contains("Buổi")
+                        ? Convert.ToString(row["Buổi"]).Trim()
+                        : "";
+                    bool isMorning = string.Equals(rowShift, "Sáng", StringComparison.OrdinalIgnoreCase);
+                    bool isAfternoon = string.Equals(rowShift, "Chiều", StringComparison.OrdinalIgnoreCase);
                     bool isActive = Convert.ToString(row["Trạng thái"]) == "Đã hẹn";
 
                     if (category == "Có tiêm")
                     {
                         totalInjectionCount++;
+                        if (isMorning) totalInjectionMorning++;
+                        else if (isAfternoon) totalInjectionAfternoon++;
+
                         if (isActive)
                         {
                             activeCount++;
                             activeInjectionCount++;
+                            if (isMorning) activeInjectionMorning++;
+                            else if (isAfternoon) activeInjectionAfternoon++;
                         }
                     }
                     else if (category == "Không tiêm")
                     {
                         totalNoInjectionCount++;
+                        if (isMorning) totalNoInjectionMorning++;
+                        else if (isAfternoon) totalNoInjectionAfternoon++;
+
                         if (isActive)
                         {
                             activeCount++;
                             activeNoInjectionCount++;
+                            if (isMorning) activeNoInjectionMorning++;
+                            else if (isAfternoon) activeNoInjectionAfternoon++;
                         }
                     }
                     else if (isActive)
@@ -2911,9 +2934,17 @@ namespace PatientAppointmentManager
                 TotalCountText.Text = totalCount + " ca";
                 TotalInjectionCountText.Text = totalInjectionCount.ToString();
                 TotalNoInjectionCountText.Text = totalNoInjectionCount.ToString();
+                TotalInjectionMorningText.Text = totalInjectionMorning.ToString();
+                TotalInjectionAfternoonText.Text = totalInjectionAfternoon.ToString();
+                TotalNoInjectionMorningText.Text = totalNoInjectionMorning.ToString();
+                TotalNoInjectionAfternoonText.Text = totalNoInjectionAfternoon.ToString();
                 ActiveCountText.Text = activeCount + " ca";
                 ActiveInjectionCountText.Text = activeInjectionCount.ToString();
                 ActiveNoInjectionCountText.Text = activeNoInjectionCount.ToString();
+                ActiveInjectionMorningText.Text = activeInjectionMorning.ToString();
+                ActiveInjectionAfternoonText.Text = activeInjectionAfternoon.ToString();
+                ActiveNoInjectionMorningText.Text = activeNoInjectionMorning.ToString();
+                ActiveNoInjectionAfternoonText.Text = activeNoInjectionAfternoon.ToString();
             }
             catch (Exception ex)
             {
@@ -3084,9 +3115,17 @@ namespace PatientAppointmentManager
             TotalCountText.Text = "0 ca";
             TotalInjectionCountText.Text = "0";
             TotalNoInjectionCountText.Text = "0";
+            TotalInjectionMorningText.Text = "0";
+            TotalInjectionAfternoonText.Text = "0";
+            TotalNoInjectionMorningText.Text = "0";
+            TotalNoInjectionAfternoonText.Text = "0";
             ActiveCountText.Text = "0 ca";
             ActiveInjectionCountText.Text = "0";
             ActiveNoInjectionCountText.Text = "0";
+            ActiveInjectionMorningText.Text = "0";
+            ActiveInjectionAfternoonText.Text = "0";
+            ActiveNoInjectionMorningText.Text = "0";
+            ActiveNoInjectionAfternoonText.Text = "0";
             _appointmentsView = null;
             AppointmentsGrid.ItemsSource = null;
         }
