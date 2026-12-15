@@ -359,9 +359,9 @@
                       FontSize="13" FontWeight="SemiBold" Foreground="#37474F"
                       DockPanel.Dock="Right"/>
           </DockPanel>
-         </Grid>
-        </Border>
-       </Grid>
+         </Border>
+        </Grid>
+       </Border>
       </Grid>
      </Border>
 
