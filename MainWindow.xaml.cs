@@ -1397,7 +1397,7 @@ namespace PatientAppointmentManager
             });
             browser.IsBrowserInitializedChanged += (sender, args) =>
             {
-                if (args.IsBrowserInitialized)
+                if (browser.IsBrowserInitialized)
                     InstallEarlyHisDiagnostics(browser);
             };
             if (browser.IsBrowserInitialized)
@@ -1459,7 +1459,7 @@ namespace PatientAppointmentManager
                 {
                     { "source", diagnosticsScript }
                 };
-                await browser.GetDevToolsClient().SendDevToolsMethodAsync(
+                await browser.GetDevToolsClient().ExecuteDevToolsMethodAsync(
                     "Page.addScriptToEvaluateOnNewDocument", parameters);
             }
             catch (Exception ex)
