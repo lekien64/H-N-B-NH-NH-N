@@ -1869,6 +1869,7 @@ namespace PatientAppointmentManager
 
         private sealed class HospitalScanRow
         {
+            public int RowNumber { get; set; }
             public string ReceiptCode { get; set; }
             public string ExamCode { get { return ReceiptCode; } }
             public string PatientCode { get; set; }
@@ -2023,10 +2024,26 @@ namespace PatientAppointmentManager
     };
     if (item.receiptCode && item.patientCode) rows.push(item);
   });
+  var bodyText = txt(document.body);
+  var allMatch = bodyText.match(/All\\s+(\\d+)\\s+Rows\\s+loaded/i);
+  var totalMatch = bodyText.match(/(?:All\\s+)?(\\d+)\\s+Rows\\s+loaded/i);
+  var scrollHost = chosen.parentElement;
+  while (scrollHost && scrollHost !== document.body && scrollHost !== document.documentElement) {
+    var css = window.getComputedStyle(scrollHost);
+    if (/(auto|scroll)/i.test(css.overflowY) && scrollHost.scrollHeight > scrollHost.clientHeight + 8) break;
+    scrollHost = scrollHost.parentElement;
+  }
+  var scrollInfo = scrollHost && scrollHost !== document.body && scrollHost !== document.documentElement
+    ? {kind:'element', top:scrollHost.scrollTop, height:scrollHost.clientHeight, full:scrollHost.scrollHeight}
+    : {kind:'window', top:window.pageYOffset || document.documentElement.scrollTop || 0,
+       height:window.innerHeight, full:Math.max(document.documentElement.scrollHeight, document.body.scrollHeight)};
   return JSON.stringify({
     headers: bestHeaders,
     rowCount: rows.length,
     rows: rows,
+    totalLoaded: totalMatch ? parseInt(totalMatch[1],10) : 0,
+    allRowsLoaded: !!allMatch,
+    scrollInfo: scrollInfo,
     debug: {selector: 'table._st-table_gefxy_208', candidateRows: bestRows.length,
             acceptedRows: rows.length, cellCountExpected: 13}
   });
@@ -2254,6 +2271,85 @@ namespace PatientAppointmentManager
                 }
                 var serializer = new JavaScriptSerializer();
                 var payload = serializer.Deserialize<Dictionary<string, object>>(Convert.ToString(response.Result));
+
+                // Chỉ tự cuộn khi danh sách có dấu hiệu dài (>= 20 dòng) hoặc
+                // HIS đã công bố tổng số dòng lớn hơn phần DOM đang hiển thị.
+                // Danh sách ngắn được xử lý ngay bằng đúng bộ đọc cũ.
+                var collected = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+                Action<System.Collections.ArrayList> collectBatch = batch =>
+                {
+                    if (batch == null) return;
+                    foreach (var raw in batch)
+                    {
+                        var item = raw as Dictionary<string, object>;
+                        if (item == null) continue;
+                        string p = GetScanValue(item, "patientCode");
+                        string r = GetScanValue(item, "receiptCode");
+                        if (p.Length == 0 || r.Length == 0) continue;
+                        string key = p + "|" + r;
+                        if (!collected.ContainsKey(key)) collected.Add(key, item);
+                        else
+                        {
+                            // Giữ bản có mô tả dịch vụ đầy đủ hơn khi cùng một chỉ định
+                            // xuất hiện ở vùng chồng lấn giữa hai lần cuộn.
+                            string oldService = GetScanValue(collected[key], "serviceName");
+                            string newService = GetScanValue(item, "serviceName");
+                            if (newService.Length > oldService.Length) collected[key] = item;
+                        }
+                    }
+                };
+                var firstBatch = payload.ContainsKey("rows") ? payload["rows"] as System.Collections.ArrayList : null;
+                collectBatch(firstBatch);
+                int hisTotal = payload.ContainsKey("totalLoaded") ? Convert.ToInt32(payload["totalLoaded"]) : 0;
+                bool allRowsLoaded = payload.ContainsKey("allRowsLoaded") && Convert.ToBoolean(payload["allRowsLoaded"]);
+                bool useAutoScroll = collected.Count >= 20 || hisTotal > collected.Count;
+                int scrollPasses = 0;
+                if (useAutoScroll)
+                {
+                    const string scrollStepScript = @"(function(){
+                      var t=document.querySelector('table._st-table_gefxy_208');if(!t)return 'NO_TABLE';
+                      var p=t.parentElement;
+                      while(p&&p!==document.body&&p!==document.documentElement){
+                        var s=getComputedStyle(p);
+                        if(/(auto|scroll)/i.test(s.overflowY)&&p.scrollHeight>p.clientHeight+8){
+                          var before=p.scrollTop;p.scrollTop=Math.min(p.scrollTop+Math.max(240,p.clientHeight*0.75),p.scrollHeight);
+                          p.dispatchEvent(new Event('scroll',{bubbles:true}));
+                          return JSON.stringify({kind:'element',before:before,after:p.scrollTop,max:p.scrollHeight-p.clientHeight});
+                        }p=p.parentElement;
+                      }
+                      var before=window.pageYOffset||document.documentElement.scrollTop||0;
+                      window.scrollTo(0,before+Math.max(240,window.innerHeight*0.75));
+                      return JSON.stringify({kind:'window',before:before,after:window.pageYOffset||document.documentElement.scrollTop||0,max:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)-window.innerHeight});
+                    })()";
+                    int unchangedPasses = 0;
+                    for (int pass = 0; pass < 100; pass++)
+                    {
+                        var move = await frame.EvaluateScriptAsync(scrollStepScript);
+                        if (!move.Success || move.Result == null) break;
+                        await Task.Delay(450);
+                        var next = await frame.EvaluateScriptAsync(HospitalScanScript);
+                        if (!next.Success || next.Result == null) break;
+                        var nextPayload = serializer.Deserialize<Dictionary<string, object>>(Convert.ToString(next.Result));
+                        if (nextPayload == null || nextPayload.ContainsKey("error")) break;
+                        var batch = nextPayload.ContainsKey("rows") ? nextPayload["rows"] as System.Collections.ArrayList : null;
+                        int beforeCount = collected.Count;
+                        collectBatch(batch);
+                        scrollPasses++;
+                        if (nextPayload.ContainsKey("totalLoaded"))
+                            hisTotal = Math.Max(hisTotal, Convert.ToInt32(nextPayload["totalLoaded"]));
+                        allRowsLoaded = nextPayload.ContainsKey("allRowsLoaded") && Convert.ToBoolean(nextPayload["allRowsLoaded"]);
+                        unchangedPasses = collected.Count == beforeCount ? unchangedPasses + 1 : 0;
+                        if (allRowsLoaded && hisTotal > 0 && collected.Count >= hisTotal) break;
+                        if (unchangedPasses >= 5) break;
+                    }
+                    var merged = new System.Collections.ArrayList();
+                    foreach (var item in collected.Values) merged.Add(item);
+                    payload["rows"] = merged;
+                    payload["rowCount"] = merged.Count;
+                    payload["autoScrollPasses"] = scrollPasses;
+                    payload["totalLoaded"] = hisTotal;
+                    payload["allRowsLoaded"] = allRowsLoaded;
+                }
                 string scanDiagnostics = "Không đọc được file chẩn đoán.";
                 try
                 {
@@ -2293,6 +2389,7 @@ namespace PatientAppointmentManager
                     else r.Status="CHƯA CÓ LỊCH";
                     results.Add(r);
                 }
+                for (int i = 0; i < results.Count; i++) results[i].RowNumber = i + 1;
                 if (results.Count == 0)
                 {
                     ShowAppMessage("Đã đọc được bảng nhưng không có dòng nào có đủ Số phiếu và Mã BN. Hãy kiểm tra tiêu đề/cấu trúc hàng trong báo cáo DOM.", "Quét danh sách");
@@ -2326,7 +2423,20 @@ namespace PatientAppointmentManager
                         return;
                     }
                 }
-                ShowHospitalScanResults(results, scanDiagnostics);
+                int finalTotal = payload.ContainsKey("totalLoaded") ? Convert.ToInt32(payload["totalLoaded"]) : 0;
+                bool finalAllLoaded = payload.ContainsKey("allRowsLoaded") && Convert.ToBoolean(payload["allRowsLoaded"]);
+                int passes = payload.ContainsKey("autoScrollPasses") ? Convert.ToInt32(payload["autoScrollPasses"]) : 0;
+                string completeness = passes > 0
+                    ? "\nTự cuộn: " + passes + " lượt. " +
+                      (finalAllLoaded && finalTotal > 0
+                        ? "HIS báo " + finalTotal + " dòng, đã thu thập " + results.Count + " dòng."
+                        : "Chưa xác nhận được trạng thái tải hết của HIS.")
+                    : "";
+                ShowHospitalScanResults(results, scanDiagnostics + completeness);
+                if (passes > 0 && finalAllLoaded && finalTotal > 0 && results.Count != finalTotal)
+                    ShowAppMessage("Cảnh báo: HIS báo đã tải hết " + finalTotal + " dòng nhưng phần mềm thu thập được " + results.Count +
+                        " dòng. Không nên coi lượt quét này là đầy đủ; hãy kiểm tra lại trước khi hẹn.", "Quét chưa đủ dữ liệu",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
                 if (incompleteServices > 0)
                     ShowAppMessage("Đã đọc " + results.Count + " dòng, nhưng có " + incompleteServices +
                         " dòng chưa lấy được tên dịch vụ đầy đủ. Vui lòng kiểm tra các dòng có dấu ... trước khi tạo lịch.",
@@ -2350,6 +2460,7 @@ namespace PatientAppointmentManager
             DockPanel.SetDock(summary,Dock.Top); root.Children.Add(summary);
             var grid = new DataGrid { ItemsSource=rows, AutoGenerateColumns=false, IsReadOnly=true, SelectionMode=DataGridSelectionMode.Single,
                 CanUserAddRows=false, CanUserDeleteRows=false, HeadersVisibility=DataGridHeadersVisibility.Column };
+            grid.Columns.Add(new DataGridTextColumn { Header="STT", Binding=new System.Windows.Data.Binding("RowNumber"), Width=48 });
             grid.Columns.Add(new DataGridTextColumn { Header="Kết quả", Binding=new System.Windows.Data.Binding("Status"), Width=105 });
             grid.Columns.Add(new DataGridTextColumn { Header="Số phiếu / Mã chỉ định", Binding=new System.Windows.Data.Binding("ReceiptCode"), Width=145 });
             grid.Columns.Add(new DataGridTextColumn { Header="Tuổi", Binding=new System.Windows.Data.Binding("Age"), Width=55 });
