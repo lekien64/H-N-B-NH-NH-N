@@ -1834,6 +1834,7 @@ namespace PatientAppointmentManager
             public string ServiceName { get; set; }
             public string Room { get; set; }
             public string Status { get; set; }
+            public int RowNumber { get; set; }
             public long ExistingAppointmentId { get; set; }
             public string ExistingAppointmentDate { get; set; }
             public string ExistingShift { get; set; }
@@ -2183,6 +2184,122 @@ namespace PatientAppointmentManager
             dialog.ShowDialog();
         }
 
+        private const string ReconcileScrollScript = @"
+(function () {
+  function clean(v) { return (v || '').replace(/\\s+/g, ' ').trim(); }
+  var table = document.querySelector('table._st-table_gefxy_208') || document.querySelector('table');
+  var host = null;
+  var node = table;
+  while (node && node !== document.body && node !== document.documentElement) {
+    var st = window.getComputedStyle(node);
+    if (/(auto|scroll)/.test(st.overflowY) && node.scrollHeight > node.clientHeight + 4) { host = node; break; }
+    node = node.parentElement;
+  }
+  var bodyText = clean(document.body ? document.body.innerText : '');
+  var match = bodyText.match(/All\\s+([\\d,]+)\\s+Rows\\s+loaded/i);
+  var total = match ? parseInt(match[1].replace(/,/g,''),10) : null;
+  var top, height, full;
+  if (host) {
+    top = host.scrollTop; height = host.clientHeight; full = host.scrollHeight;
+    host.scrollTop = Math.min(full, top + Math.max(200, Math.floor(height * 0.78)));
+  } else {
+    top = window.pageYOffset || document.documentElement.scrollTop || 0;
+    height = window.innerHeight || document.documentElement.clientHeight;
+    full = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+    window.scrollTo(0, Math.min(full, top + Math.max(200, Math.floor(height * 0.78))));
+  }
+  return JSON.stringify({total:total, top:top, height:height, full:full,
+    atBottom:(top + height >= full - 8), moved:((host ? host.scrollTop : (window.pageYOffset || document.documentElement.scrollTop || 0)) > top + 2)});
+})()";
+
+        private async void ReconcileHospitalList_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
+            {
+                ShowAppMessage("Hãy đăng nhập Supabase và tải dữ liệu tổ chức trước khi đối soát.");
+                return;
+            }
+            if (ActiveBrowser == null || !ActiveBrowser.IsBrowserInitialized)
+            {
+                ShowAppMessage("Trình duyệt bệnh viện chưa sẵn sàng.", "Đối soát");
+                return;
+            }
+            try
+            {
+                var frame = ActiveBrowser.GetMainFrame();
+                if (frame == null || !frame.IsValid) { ShowAppMessage("Không đọc được trang hiện tại.", "Đối soát"); return; }
+                var serializer = new JavaScriptSerializer();
+                var collected = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+                int? expected = null;
+                bool reachedBottom = false;
+                int passes = 0;
+                while (passes < 120)
+                {
+                    var scan = await frame.EvaluateScriptAsync(HospitalScanScript);
+                    if (!scan.Success || scan.Result == null) throw new Exception("Không đọc được dữ liệu HIS: " + scan.Message);
+                    var payload = serializer.Deserialize<Dictionary<string, object>>(Convert.ToString(scan.Result));
+                    if (payload.ContainsKey("error")) { ShowAppMessage(Convert.ToString(payload["error"]), "Đối soát"); return; }
+                    var rows = payload.ContainsKey("rows") ? payload["rows"] as System.Collections.ArrayList : null;
+                    if (rows != null)
+                    {
+                        foreach (var item in rows)
+                        {
+                            var d = item as Dictionary<string, object>;
+                            if (d == null) continue;
+                            string receipt = GetScanValue(d, "receiptCode");
+                            string patient = GetScanValue(d, "patientCode");
+                            if (string.IsNullOrWhiteSpace(receipt) || string.IsNullOrWhiteSpace(patient)) continue;
+                            string key = patient.Trim() + "|" + receipt.Trim();
+                            if (!collected.ContainsKey(key)) collected.Add(key, d);
+                        }
+                    }
+                    var metaResponse = await frame.EvaluateScriptAsync(ReconcileScrollScript);
+                    if (!metaResponse.Success || metaResponse.Result == null) throw new Exception("Không xác định được vùng cuộn HIS.");
+                    var meta = serializer.Deserialize<Dictionary<string, object>>(Convert.ToString(metaResponse.Result));
+                    object totalValue;
+                    if (meta.TryGetValue("total", out totalValue) && totalValue != null)
+                    {
+                        int parsed;
+                        if (int.TryParse(Convert.ToString(totalValue), out parsed) && parsed >= 0) expected = parsed;
+                    }
+                    passes++;
+                    int visibleCount = rows == null ? 0 : rows.Count;
+                    bool shouldScroll = collected.Count > 20 || (expected.HasValue && expected.Value > visibleCount);
+                    if (!shouldScroll) { reachedBottom = true; break; }
+                    bool atBottom = meta.ContainsKey("atBottom") && Convert.ToBoolean(meta["atBottom"]);
+                    bool moved = meta.ContainsKey("moved") && Convert.ToBoolean(meta["moved"]);
+                    if (atBottom || !moved) { reachedBottom = true; break; }
+                    await Task.Delay(450);
+                }
+                var results = new List<HospitalScanRow>();
+                int number = 0;
+                foreach (var d in collected.Values)
+                {
+                    string receipt = GetScanValue(d, "receiptCode");
+                    string patient = GetScanValue(d, "patientCode");
+                    var match = Database.FindLatestAppointment(patient, receipt, _selectedCloudOrganizationId);
+                    var row = new HospitalScanRow {
+                        RowNumber=++number, ReceiptCode=receipt, PatientCode=patient,
+                        PatientName=GetScanValue(d,"patientName"), Age=GetScanValue(d,"age"),
+                        Department=GetScanValue(d,"department"), InjectionStatus=DetectInjectionStatus(GetScanValue(d,"serviceName")),
+                        OrderedAt=GetScanValue(d,"orderedAt"), ServiceName=GetScanValue(d,"serviceName"), Room=GetScanValue(d,"room")
+                    };
+                    if (match != null) { row.Status=match.Status=="Đã hẹn" ? "ĐÃ CÓ LỊCH" : "ĐÃ TRẢ HẸN"; row.ExistingAppointmentId=match.Id; row.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy"); row.ExistingShift=match.Shift; }
+                    else row.Status="CHƯA CÓ LỊCH";
+                    results.Add(row);
+                }
+                if (results.Count == 0) { ShowAppMessage("Không thu thập được dòng chỉ định hợp lệ.", "Đối soát"); return; }
+                string verification = expected.HasValue
+                    ? (results.Count == expected.Value ? "Đã khớp số lượng HIS báo: " + expected.Value : "CHƯA ĐỦ: HIS báo " + expected.Value + " dòng, thu thập được " + results.Count + " dòng.")
+                    : "HIS không hiển thị tổng số dòng có thể xác minh. Chưa thể khẳng định đã thu thập đủ.";
+                if (passes >= 120 && !reachedBottom) verification += " Đã chạm giới hạn lượt cuộn, cần kiểm tra lại.";
+                ShowHospitalScanResults(results, true, "Đối soát thu thập " + results.Count + " dòng. " + verification);
+                if ((expected.HasValue && results.Count != expected.Value) || !expected.HasValue || (passes >= 120 && !reachedBottom))
+                    ShowAppMessage(verification, "Kết quả đối soát", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            catch (Exception ex) { ShowAppMessage("Lỗi khi đối soát danh sách HIS.\\n\\n" + ex.Message, "Đối soát", MessageBoxButton.OK, MessageBoxImage.Error); }
+        }
+
         private async void ScanHospitalList_Click(object sender, RoutedEventArgs e)
         {
             if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
@@ -2278,16 +2395,17 @@ namespace PatientAppointmentManager
             object value; return data.TryGetValue(key, out value) && value != null ? Convert.ToString(value).Trim() : "";
         }
 
-        private void ShowHospitalScanResults(List<HospitalScanRow> rows)
+        private void ShowHospitalScanResults(List<HospitalScanRow> rows, bool showStt = false, string summaryText = null)
         {
             var window = new Window { Title="Kết quả quét chỉ định", Width=1250, Height=680, MinWidth=900, MinHeight=480,
                 Owner=this, WindowStartupLocation=WindowStartupLocation.CenterOwner, Background=System.Windows.Media.Brushes.White };
             var root = new DockPanel { Margin=new Thickness(12) };
-            var summary = new TextBlock { Text="Đã quét " + rows.Count + " dòng. Đối chiếu theo Mã BN + Số phiếu. Ca chưa xác định tiêm vẫn có thể tạo lịch hẹn.",
+            var summary = new TextBlock { Text=summaryText ?? ("Đã quét " + rows.Count + " dòng. Đối chiếu theo Mã BN + Số phiếu. Ca chưa xác định tiêm vẫn có thể tạo lịch hẹn."),
                 TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,0,0,10), Foreground=System.Windows.Media.Brushes.DarkSlateGray };
             DockPanel.SetDock(summary,Dock.Top); root.Children.Add(summary);
             var grid = new DataGrid { ItemsSource=rows, AutoGenerateColumns=false, IsReadOnly=true, SelectionMode=DataGridSelectionMode.Single,
                 CanUserAddRows=false, CanUserDeleteRows=false, HeadersVisibility=DataGridHeadersVisibility.Column };
+            if (showStt) grid.Columns.Add(new DataGridTextColumn { Header="STT", Binding=new System.Windows.Data.Binding("RowNumber"), Width=48 });
             grid.Columns.Add(new DataGridTextColumn { Header="Kết quả", Binding=new System.Windows.Data.Binding("Status"), Width=105 });
             grid.Columns.Add(new DataGridTextColumn { Header="Số phiếu / Mã chỉ định", Binding=new System.Windows.Data.Binding("ReceiptCode"), Width=145 });
             grid.Columns.Add(new DataGridTextColumn { Header="Tuổi", Binding=new System.Windows.Data.Binding("Age"), Width=55 });
