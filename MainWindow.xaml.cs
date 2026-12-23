@@ -1404,6 +1404,22 @@ namespace PatientAppointmentManager
                         AddUrlBox.Text = args.Url;
                     SaveVisitedAddress(args.Url, AddUrlBox);
 
+                    // Cài theo dõi API ngay khi trang HIS tải xong, trước các thao tác lọc/tải thêm.
+                    // Script chỉ lưu metadata JSON, không lưu nội dung hồ sơ bệnh nhân.
+                    try
+                    {
+                        string diagnosticsPath = System.IO.Path.Combine(
+                            AppDomain.CurrentDomain.BaseDirectory, "HospitalScanDiagnostics.js");
+                        if (System.IO.File.Exists(diagnosticsPath))
+                        {
+                            string diagnosticsScript = System.IO.File.ReadAllText(diagnosticsPath, Encoding.UTF8);
+                            browser.GetMainFrame().ExecuteJavaScriptAsync(diagnosticsScript);
+                        }
+                    }
+                    catch { }
+
+
+
                     // Bắt đầu theo dõi sau khi trang đã tải. Việc kiểm tra diễn ra
                     // tự động, không phụ thuộc nút "Quét danh sách".
                     _singlePatientWatchBrowser = browser;
