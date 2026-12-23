@@ -2208,6 +2208,22 @@ namespace PatientAppointmentManager
                 }
                 var serializer = new JavaScriptSerializer();
                 var payload = serializer.Deserialize<Dictionary<string, object>>(Convert.ToString(response.Result));
+                string scanDiagnostics = "Không đọc được file chẩn đoán.";
+                try
+                {
+                    string diagnosticsPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "HospitalScanDiagnostics.js");
+                    if (System.IO.File.Exists(diagnosticsPath))
+                    {
+                        string diagnosticsScript = System.IO.File.ReadAllText(diagnosticsPath, Encoding.UTF8);
+                        var diagnosticResponse = await frame.EvaluateScriptAsync(diagnosticsScript);
+                        if (diagnosticResponse.Success && diagnosticResponse.Result != null)
+                            scanDiagnostics = Convert.ToString(diagnosticResponse.Result);
+                    }
+                }
+                catch (Exception diagnosticException)
+                {
+                    scanDiagnostics = "Lỗi chẩn đoán: " + diagnosticException.Message;
+                }
                 if (payload.ContainsKey("error")) { ShowAppMessage(Convert.ToString(payload["error"]), "Quét danh sách"); return; }
                 var rows = payload.ContainsKey("rows") ? payload["rows"] as System.Collections.ArrayList : null;
                 if (rows == null || rows.Count == 0)
@@ -2264,7 +2280,7 @@ namespace PatientAppointmentManager
                         return;
                     }
                 }
-                ShowHospitalScanResults(results);
+                ShowHospitalScanResults(results, scanDiagnostics);
                 if (incompleteServices > 0)
                     ShowAppMessage("Đã đọc " + results.Count + " dòng, nhưng có " + incompleteServices +
                         " dòng chưa lấy được tên dịch vụ đầy đủ. Vui lòng kiểm tra các dòng có dấu ... trước khi tạo lịch.",
@@ -2278,12 +2294,12 @@ namespace PatientAppointmentManager
             object value; return data.TryGetValue(key, out value) && value != null ? Convert.ToString(value).Trim() : "";
         }
 
-        private void ShowHospitalScanResults(List<HospitalScanRow> rows)
+        private void ShowHospitalScanResults(List<HospitalScanRow> rows, string diagnostics = null)
         {
             var window = new Window { Title="Kết quả quét chỉ định", Width=1250, Height=680, MinWidth=900, MinHeight=480,
                 Owner=this, WindowStartupLocation=WindowStartupLocation.CenterOwner, Background=System.Windows.Media.Brushes.White };
             var root = new DockPanel { Margin=new Thickness(12) };
-            var summary = new TextBlock { Text="Đã quét " + rows.Count + " dòng. Đối chiếu theo Mã BN + Số phiếu. Ca chưa xác định tiêm vẫn có thể tạo lịch hẹn.",
+            var summary = new TextBlock { Text="Đã quét " + rows.Count + " dòng. Đối chiếu theo Mã BN + Số phiếu. Ca chưa xác định tiêm vẫn có thể tạo lịch hẹn." + (string.IsNullOrWhiteSpace(diagnostics) ? "" : "\n\nChẩn đoán: " + diagnostics),
                 TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,0,0,10), Foreground=System.Windows.Media.Brushes.DarkSlateGray };
             DockPanel.SetDock(summary,Dock.Top); root.Children.Add(summary);
             var grid = new DataGrid { ItemsSource=rows, AutoGenerateColumns=false, IsReadOnly=true, SelectionMode=DataGridSelectionMode.Single,
