@@ -15,6 +15,11 @@
     <Resource Include="SoHenBN.ico" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="HospitalScanDiagnostics.js">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
     <Reference Include="System.Security" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Web" />
