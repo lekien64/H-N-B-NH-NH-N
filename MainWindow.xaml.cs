@@ -1395,6 +1395,14 @@ namespace PatientAppointmentManager
             {
                 Dispatcher.BeginInvoke(new Action(() => CreateBrowserTab(targetUrl)));
             });
+            browser.IsBrowserInitializedChanged += (sender, args) =>
+            {
+                if (args.IsBrowserInitialized)
+                    InstallEarlyHisDiagnostics(browser);
+            };
+            if (browser.IsBrowserInitialized)
+                InstallEarlyHisDiagnostics(browser);
+
             browser.FrameLoadEnd += (sender, args) =>
             {
                 if (!args.Frame.IsMain) return;
@@ -1436,6 +1444,28 @@ namespace PatientAppointmentManager
                         _singlePatientWatchTimer.Start();
                 }));
             };
+        }
+
+        private async void InstallEarlyHisDiagnostics(ChromiumWebBrowser browser)
+        {
+            try
+            {
+                if (browser == null || !browser.IsBrowserInitialized) return;
+                string diagnosticsPath = System.IO.Path.Combine(
+                    AppDomain.CurrentDomain.BaseDirectory, "HospitalScanDiagnostics.js");
+                if (!System.IO.File.Exists(diagnosticsPath)) return;
+                string diagnosticsScript = System.IO.File.ReadAllText(diagnosticsPath, Encoding.UTF8);
+                var parameters = new Dictionary<string, object>
+                {
+                    { "source", diagnosticsScript }
+                };
+                await browser.GetDevToolsClient().SendDevToolsMethodAsync(
+                    "Page.addScriptToEvaluateOnNewDocument", parameters);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("Không cài được HIS network diagnostics: " + ex.Message);
+            }
         }
 
         private async Task CheckAutomaticSinglePatientAsync()
