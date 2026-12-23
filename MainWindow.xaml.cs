@@ -2025,8 +2025,8 @@ namespace PatientAppointmentManager
     if (item.receiptCode && item.patientCode) rows.push(item);
   });
   var bodyText = txt(document.body);
-  var allMatch = bodyText.match(/All\\s+(\\d+)\\s+Rows\\s+loaded/i);
-  var totalMatch = bodyText.match(/(?:All\\s+)?(\\d+)\\s+Rows\\s+loaded/i);
+  var allMatch = bodyText.match(/All\s+(\d+)\s+Rows\s+loaded/i);
+  var totalMatch = bodyText.match(/(?:All\s+)?(\d+)\s+Rows\s+loaded/i);
   var scrollHost = chosen.parentElement;
   while (scrollHost && scrollHost !== document.body && scrollHost !== document.documentElement) {
     var css = window.getComputedStyle(scrollHost);
