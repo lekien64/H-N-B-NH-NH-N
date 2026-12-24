@@ -2191,37 +2191,35 @@ namespace PatientAppointmentManager
   function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
   if(navigator.onLine===false)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
   var before=resources();
-  // Prefer tooltip when available. Otherwise inspect the compact action toolbar next to the all-filter control.
+  // Locate the All filter by visible text, then identify the second compact icon control on the same toolbar row.
   var resetNodes=Array.prototype.slice.call(document.querySelectorAll('[title],[aria-label],[data-original-title],[data-tooltip-content]')).filter(function(el){
     if(!visible(el))return false;
     var tip=norm([el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('data-original-title'),el.getAttribute('data-tooltip-content')].join(' '));
     return tip.indexOf('dat lai tim kiem')>=0;
   });
   var reset=[];
-  resetNodes.forEach(function(el){
-    var target=el.closest('button,[role=button],a')||el;
-    if(visible(target)&&reset.indexOf(target)<0)reset.push(target);
-  });
+  resetNodes.forEach(function(el){var target=el.closest('button,[role=button],a')||el;if(visible(target)&&reset.indexOf(target)<0)reset.push(target);});
   if(reset.length!==1) {
-    var all=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(visible);
-    var allFilter=all.filter(function(el){return norm(el.innerText||el.textContent)==='tat ca';});
-    var groups=[];
-    allFilter.forEach(function(el){
-      var p=el.parentElement;
-      for(var depth=0;p&&depth<5;depth++,p=p.parentElement){
-        var controls=Array.prototype.slice.call(p.querySelectorAll('button,[role=button],a')).filter(visible);
-        if(controls.length>=4&&controls.length<=10){
-          var info=controls.map(function(b){return {
-            tag:b.tagName,cls:String(b.className||'').slice(0,100),
-            title:b.getAttribute('title'),aria:b.getAttribute('aria-label'),
-            text:(b.innerText||b.textContent||'').trim().slice(0,40),
-            html:String(b.outerHTML||'').slice(0,350)
-          };});
-          groups.push({count:controls.length,controls:info});
-        }
-      }
+    var allText=Array.prototype.slice.call(document.querySelectorAll('body *')).filter(function(el){
+      if(!visible(el))return false;
+      var t=norm(el.innerText||el.textContent);
+      return t==='tat ca'||t.indexOf('tat ca')===0;
     });
-    return JSON.stringify({ok:false,error:'Chưa xác định an toàn nút X đặt lại tìm kiếm. Đã thu thập thông tin cụm nút cạnh bộ lọc Tất cả để xác định chính xác.',resetMatches:reset.length,tooltipNodes:resetNodes.length,groups:groups.slice(0,4)});
+    allText.sort(function(a,b){return (a.innerText||a.textContent||'').length-(b.innerText||b.textContent||'').length;});
+    var anchor=allText.length?allText[0]:null;
+    var ar=anchor?anchor.getBoundingClientRect():null;
+    var clickables=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
+      if(!visible(el)||!ar)return false;
+      var r=el.getBoundingClientRect();
+      return r.left>=ar.right-4&&Math.abs((r.top+r.height/2)-(ar.top+ar.height/2))<=24&&r.width>8&&r.height>8;
+    }).sort(function(a,b){return a.getBoundingClientRect().left-b.getBoundingClientRect().left;});
+    var diagnostic=clickables.map(function(el){var r=el.getBoundingClientRect();return {
+      tag:el.tagName,cls:String(el.className||'').slice(0,100),x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height),
+      title:el.getAttribute('title'),aria:el.getAttribute('aria-label'),text:(el.innerText||el.textContent||'').trim().slice(0,40),
+      html:String(el.outerHTML||'').slice(0,220)
+    };});
+    if(clickables.length>=2) reset=[clickables[1]];
+    else return JSON.stringify({ok:false,error:'Không tìm được nút X cạnh bộ lọc Tất cả. Chưa thao tác.',resetMatches:reset.length,tooltipNodes:resetNodes.length,allTextMatches:allText.length,anchor:anchor?String(anchor.outerHTML).slice(0,500):null,nearbyControls:diagnostic});
   }
   reset[0].click();
   function labelOf(el) {
