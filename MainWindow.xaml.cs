@@ -2313,7 +2313,12 @@ namespace PatientAppointmentManager
                 dlg.Show();
                 info.Text="Đang thiết lập bộ lọc HIS: kỹ thuật CT, 30 ngày và xóa hai ô tìm kiếm...";
                 var prepare=await frame.EvaluateScriptAsync(ReconcilePrepareHisScript);
-                if(!prepare.Success||prepare.Result==null)throw new Exception("Không thiết lập được bộ lọc HIS.");
+                if(!prepare.Success||prepare.Result==null)
+                {
+                    string jsMessage="";
+                    try { jsMessage=Convert.ToString(prepare.Message); } catch { }
+                    throw new Exception("Không thiết lập được bộ lọc HIS.\nCefSharp: "+(string.IsNullOrWhiteSpace(jsMessage)?"Không có thông tin lỗi JavaScript trả về.":jsMessage));
+                }
                 var prepareInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(prepare.Result));
                 if(!prepareInfo.ContainsKey("ok")||!Convert.ToBoolean(prepareInfo["ok"]))
                 {
