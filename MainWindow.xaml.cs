@@ -2191,12 +2191,19 @@ namespace PatientAppointmentManager
   function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
   if(navigator.onLine===false)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
   var before=resources();
-  var reset=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
+  // Tooltip của HIS có thể nằm trên phần tử con hoặc wrapper, không nhất thiết trên button.
+  var resetNodes=Array.prototype.slice.call(document.querySelectorAll('[title],[aria-label],[data-original-title],[data-tooltip-content]')).filter(function(el){
     if(!visible(el))return false;
     var tip=norm([el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('data-original-title'),el.getAttribute('data-tooltip-content')].join(' '));
     return tip.indexOf('dat lai tim kiem')>=0;
   });
-  if(reset.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút X Đặt lại tìm kiếm.',resetMatches:reset.length});
+  var reset=[];
+  resetNodes.forEach(function(el){
+    var target=el.closest('button,[role=button],a')||el;
+    if(visible(target)&&reset.indexOf(target)<0)reset.push(target);
+  });
+  if(reset.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút X Đặt lại tìm kiếm.',resetMatches:reset.length,tooltipNodes:resetNodes.length,
+    candidates:resetNodes.slice(0,8).map(function(el){return {tag:el.tagName,cls:String(el.className||'').slice(0,120),title:el.getAttribute('title'),aria:el.getAttribute('aria-label')};})});
   reset[0].click();
   function labelOf(el) {
     var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];
