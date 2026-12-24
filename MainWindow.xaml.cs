@@ -2189,8 +2189,7 @@ namespace PatientAppointmentManager
   function norm(v) { return (v || '').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d'); }
   function visible(el) { if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0; }
   function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
-  var online=navigator.onLine!==false;
-  if(!online)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
+  if(navigator.onLine===false)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
   var before=resources();
   var reset=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
     if(!visible(el))return false;
@@ -2199,28 +2198,19 @@ namespace PatientAppointmentManager
   });
   if(reset.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút X Đặt lại tìm kiếm.',resetMatches:reset.length});
   reset[0].click();
-
   function labelOf(el) {
     var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];
-    if(el.id){var l=document.querySelector('label[for="'+el.id.replace(/"/g,'')+'"]');if(l)a.push(l.innerText);}
     var p=el.parentElement;for(var i=0;p&&i<3;i++,p=p.parentElement)a.push(p.innerText);
     return norm(a.join(' '));
   }
-  function getInputs(){
-    var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
-    return {
-      receipt:inputs.filter(function(el){return /so phieu/.test(labelOf(el));}),
-      name:inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));}),
-      code:inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));})
-    };
-  }
-  var fields=getInputs();
-  if(fields.receipt.length!==1||fields.name.length!==1||fields.code.length!==1)
-    return JSON.stringify({ok:false,error:'Đã bấm X nhưng không xác định đủ ba ô Số phiếu, Mã bệnh nhân và Tên bệnh nhân.',receiptMatches:fields.receipt.length,nameMatches:fields.name.length,codeMatches:fields.code.length});
-  if(fields.receipt[0].value||fields.name[0].value||fields.code[0].value)
-    return JSON.stringify({ok:false,error:'Nút X chưa xóa hết ba ô tìm kiếm.',receiptEmpty:!fields.receipt[0].value,nameEmpty:!fields.name[0].value,codeEmpty:!fields.code[0].value});
-
-  // The HIS control shown by the user is a custom dropdown, not a native HTML select.
+  var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
+  var receipt=inputs.filter(function(el){return /so phieu/.test(labelOf(el));});
+  var names=inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));});
+  var codes=inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));});
+  if(receipt.length!==1||names.length!==1||codes.length!==1)
+    return JSON.stringify({ok:false,error:'Đã bấm X nhưng không xác định đủ ba ô Số phiếu, Mã bệnh nhân và Tên bệnh nhân.',receiptMatches:receipt.length,nameMatches:names.length,codeMatches:codes.length});
+  if(receipt[0].value||names[0].value||codes[0].value)
+    return JSON.stringify({ok:false,error:'Nút X chưa xóa hết ba ô tìm kiếm.',receiptEmpty:!receipt[0].value,nameEmpty:!names[0].value,codeEmpty:!codes[0].value});
   var serviceButtons=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],div')).filter(function(el){
     return visible(el)&&norm(el.innerText||el.textContent)==='loai dich vu'&&el.children.length<5;
   });
@@ -2231,7 +2221,6 @@ namespace PatientAppointmentManager
   });
   if(ctOptions.length!==1)return JSON.stringify({ok:false,error:'Đã mở Loại dịch vụ nhưng không xác định duy nhất mục CT.',ctOptionMatches:ctOptions.length});
   ctOptions[0].click();
-
   var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
   if(days.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length});
   days[0].click();
