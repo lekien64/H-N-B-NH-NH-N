@@ -2188,14 +2188,16 @@ namespace PatientAppointmentManager
 (function () {
   function norm(v) { return (v || '').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d'); }
   function visible(el) { if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0; }
-
-  // 1. Use HIS's own reset-search button. This restores the page's known default filter state.
+  function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
+  var online=navigator.onLine!==false;
+  if(!online)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
+  var before=resources();
   var reset=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
     if(!visible(el))return false;
     var tip=norm([el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('data-original-title'),el.getAttribute('data-tooltip-content')].join(' '));
     return tip.indexOf('dat lai tim kiem')>=0;
   });
-  if(reset.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút Đặt lại tìm kiếm của HIS. Chưa thay đổi bộ lọc.',resetMatches:reset.length});
+  if(reset.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút X Đặt lại tìm kiếm.',resetMatches:reset.length});
   reset[0].click();
 
   function labelOf(el) {
@@ -2204,27 +2206,45 @@ namespace PatientAppointmentManager
     var p=el.parentElement;for(var i=0;p&&i<3;i++,p=p.parentElement)a.push(p.innerText);
     return norm(a.join(' '));
   }
-  var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
-  var names=inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));});
-  var codes=inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));});
-  if(names.length!==1||codes.length!==1)return JSON.stringify({ok:false,error:'Đã đặt lại tìm kiếm nhưng không xác định được hai ô Tên bệnh nhân và Mã bệnh nhân.',nameMatches:names.length,codeMatches:codes.length});
-  if(names[0].value||codes[0].value)return JSON.stringify({ok:false,error:'Nút đặt lại tìm kiếm chưa xóa hết nội dung hai ô tìm kiếm.',nameEmpty:!names[0].value,codeEmpty:!codes[0].value});
-
-  // 2. Select the CT service in a native select when the HIS exposes one.
-  var selects=Array.prototype.slice.call(document.querySelectorAll('select')).filter(visible);
-  var service=selects.filter(function(el){return /ky thuat|dich vu/.test(labelOf(el));});
-  var serviceOk=false;
-  if(service.length===1){
-    var sel=service[0],opt=Array.prototype.slice.call(sel.options).find(function(o){var t=norm(o.textContent);return /\bct\b/.test(t)&&!/mri|xq|x-quang/.test(t);});
-    if(opt){sel.value=opt.value;sel.dispatchEvent(new Event('input',{bubbles:true}));sel.dispatchEvent(new Event('change',{bubbles:true}));serviceOk=true;}
+  function getInputs(){
+    var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
+    return {
+      receipt:inputs.filter(function(el){return /so phieu/.test(labelOf(el));}),
+      name:inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));}),
+      code:inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));})
+    };
   }
-  if(!serviceOk)return JSON.stringify({ok:false,error:'Đã đặt lại tìm kiếm và xác nhận hai ô trống, nhưng chưa xác định được bộ chọn kỹ thuật CT. Chưa bắt đầu đọc.',nameEmpty:true,codeEmpty:true,serviceSelectMatches:service.length});
+  var fields=getInputs();
+  if(fields.receipt.length!==1||fields.name.length!==1||fields.code.length!==1)
+    return JSON.stringify({ok:false,error:'Đã bấm X nhưng không xác định đủ ba ô Số phiếu, Mã bệnh nhân và Tên bệnh nhân.',receiptMatches:fields.receipt.length,nameMatches:fields.name.length,codeMatches:fields.code.length});
+  if(fields.receipt[0].value||fields.name[0].value||fields.code[0].value)
+    return JSON.stringify({ok:false,error:'Nút X chưa xóa hết ba ô tìm kiếm.',receiptEmpty:!fields.receipt[0].value,nameEmpty:!fields.name[0].value,codeEmpty:!fields.code[0].value});
 
-  // 3. Apply the 30-day preset after CT is selected.
+  // The HIS control shown by the user is a custom dropdown, not a native HTML select.
+  var serviceButtons=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],div')).filter(function(el){
+    return visible(el)&&norm(el.innerText||el.textContent)==='loai dich vu'&&el.children.length<5;
+  });
+  if(serviceButtons.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất danh sách Loại dịch vụ.',serviceButtonMatches:serviceButtons.length});
+  serviceButtons[0].click();
+  var ctOptions=Array.prototype.slice.call(document.querySelectorAll('[role=option],li,button,div,span')).filter(function(el){
+    return visible(el)&&norm(el.innerText||el.textContent)==='ct'&&el.children.length===0;
+  });
+  if(ctOptions.length!==1)return JSON.stringify({ok:false,error:'Đã mở Loại dịch vụ nhưng không xác định duy nhất mục CT.',ctOptionMatches:ctOptions.length});
+  ctOptions[0].click();
+
   var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
-  if(days.length!==1)return JSON.stringify({ok:false,error:'Đã chọn CT nhưng không xác định duy nhất nút 30 Ngày. Chưa bắt đầu đọc.',nameEmpty:true,codeEmpty:true,serviceOk:true,dayButtonMatches:days.length});
+  if(days.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length});
   days[0].click();
-  return JSON.stringify({ok:true,resetClicked:true,serviceOk:true,dayClicked:true,nameEmpty:true,codeEmpty:true});
+  return JSON.stringify({ok:true,resetClicked:true,serviceOk:true,dayClicked:true,receiptEmpty:true,nameEmpty:true,codeEmpty:true,resourceCountBefore:before});
+})()";
+
+        private const string ReconcileFreshDataCheckScript = @"
+(function () {
+  var count=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
+  var online=navigator.onLine!==false;
+  var text=(document.body?document.body.innerText:'').replace(/\s+/g,' ');
+  var m=text.match(/All\s+([\d,]+)\s+Rows\s+loaded/i);
+  return JSON.stringify({online:online,resourceCount:count,total:m?parseInt(m[1].replace(/,/g,''),10):null});
 })()";
 
         private const string ReconcileResetScrollScript = @"
@@ -2284,11 +2304,21 @@ namespace PatientAppointmentManager
                 var prepareInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(prepare.Result));
                 if(!prepareInfo.ContainsKey("ok")||!Convert.ToBoolean(prepareInfo["ok"]))
                     throw new Exception(prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.");
-                if(!Convert.ToBoolean(prepareInfo["nameEmpty"])||!Convert.ToBoolean(prepareInfo["codeEmpty"]))
-                    throw new Exception("Ô tìm kiếm tên bệnh nhân hoặc mã bệnh nhân chưa trống.");
-                await Task.Delay(1200,cts.Token);
-                info.Text="Đang chờ HIS áp dụng bộ lọc và tải lại danh sách...";
-                await Task.Delay(1000,cts.Token);
+                if(!Convert.ToBoolean(prepareInfo["receiptEmpty"])||!Convert.ToBoolean(prepareInfo["nameEmpty"])||!Convert.ToBoolean(prepareInfo["codeEmpty"]))
+                    throw new Exception("Một trong ba ô Số phiếu, Mã bệnh nhân hoặc Tên bệnh nhân chưa trống.");
+                await Task.Delay(1800,cts.Token);
+                info.Text="Đang kiểm tra HIS có tải dữ liệu mới, không dùng bảng cũ...";
+                var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
+                if(!fresh.Success||fresh.Result==null)throw new Exception("Không xác minh được trạng thái tải dữ liệu HIS.");
+                var freshInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
+                if(!Convert.ToBoolean(freshInfo["online"]))throw new Exception("HIS đang ngoại tuyến. Đã dừng để tránh dùng danh sách cũ.");
+                int beforeCount=Convert.ToInt32(prepareInfo["resourceCountBefore"]);
+                int afterCount=Convert.ToInt32(freshInfo["resourceCount"]);
+                if(afterCount<=beforeCount)throw new Exception("Không phát hiện yêu cầu tải dữ liệu HIS mới sau khi đặt bộ lọc. Có thể HIS đang mất mạng hoặc vẫn hiển thị dữ liệu cũ. Không tiếp tục đối soát.");
+                info.Text="Đã phát hiện HIS tải dữ liệu mới. Đang kiểm tra tổng số dòng...";
+                object freshTotal;
+                if(!freshInfo.TryGetValue("total",out freshTotal)||freshTotal==null)throw new Exception("HIS chưa hiển thị tổng số dòng mới. Không thể xác minh dữ liệu vừa tải.");
+                await Task.Delay(500,cts.Token);
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
                 var reset=await frame.EvaluateScriptAsync(ReconcileResetScrollScript);
                 if(!reset.Success)throw new Exception("Không thể đưa thanh cuộn về đầu danh sách.");
