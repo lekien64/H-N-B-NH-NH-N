@@ -2191,35 +2191,35 @@ namespace PatientAppointmentManager
   function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
   if(navigator.onLine===false)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
   var before=resources();
-  // Locate the All filter by visible text, then identify the second compact icon control on the same toolbar row.
-  var resetNodes=Array.prototype.slice.call(document.querySelectorAll('[title],[aria-label],[data-original-title],[data-tooltip-content]')).filter(function(el){
-    if(!visible(el))return false;
-    var tip=norm([el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('data-original-title'),el.getAttribute('data-tooltip-content')].join(' '));
-    return tip.indexOf('dat lai tim kiem')>=0;
-  });
-  var reset=[];
-  resetNodes.forEach(function(el){var target=el.closest('button,[role=button],a')||el;if(visible(target)&&reset.indexOf(target)<0)reset.push(target);});
+  // Diagnostic-first discovery: inspect every visible interactive control and its icon semantics.
+  // Never click a control based only on screen coordinates or ordinal position.
   if(reset.length!==1) {
-    var allText=Array.prototype.slice.call(document.querySelectorAll('body *')).filter(function(el){
-      if(!visible(el))return false;
-      var t=norm(el.innerText||el.textContent);
-      return t==='tat ca'||t.indexOf('tat ca')===0;
+    var controls=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a,input[type=button],input[type=reset]')).filter(visible);
+    var details=controls.map(function(el,index){
+      var r=el.getBoundingClientRect(),svg=el.querySelector('svg');
+      var paths=svg?Array.prototype.slice.call(svg.querySelectorAll('path,circle,rect,line,polyline,polygon')).map(function(n){
+        return {tag:n.tagName,d:n.getAttribute('d'),cls:n.getAttribute('class'),fill:n.getAttribute('fill'),stroke:n.getAttribute('stroke')};
+      }).slice(0,5):[];
+      var img=el.querySelector('img');
+      var attrs={};
+      Array.prototype.slice.call(el.attributes||[]).forEach(function(a){attrs[a.name]=String(a.value).slice(0,160);});
+      var parent=el.parentElement;
+      return {
+        index:index,tag:el.tagName,role:el.getAttribute('role'),
+        text:(el.innerText||el.textContent||el.value||'').trim().slice(0,80),
+        title:el.getAttribute('title'),aria:el.getAttribute('aria-label'),
+        cls:String(el.className&&el.className.baseVal!==undefined?el.className.baseVal:el.className||'').slice(0,180),
+        attrs:attrs,svgClass:svg?svg.getAttribute('class'):null,svgPaths:paths,
+        img:img?{src:img.getAttribute('src'),alt:img.getAttribute('alt')}:null,
+        parentTag:parent?parent.tagName:null,parentClass:parent?String(parent.className||'').slice(0,160):null,
+        rect:{x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)}
+      };
     });
-    allText.sort(function(a,b){return (a.innerText||a.textContent||'').length-(b.innerText||b.textContent||'').length;});
-    var anchor=allText.length?allText[0]:null;
-    var ar=anchor?anchor.getBoundingClientRect():null;
-    var clickables=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
-      if(!visible(el)||!ar)return false;
-      var r=el.getBoundingClientRect();
-      return r.left>=ar.right-4&&Math.abs((r.top+r.height/2)-(ar.top+ar.height/2))<=24&&r.width>8&&r.height>8;
-    }).sort(function(a,b){return a.getBoundingClientRect().left-b.getBoundingClientRect().left;});
-    var diagnostic=clickables.map(function(el){var r=el.getBoundingClientRect();return {
-      tag:el.tagName,cls:String(el.className||'').slice(0,100),x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height),
-      title:el.getAttribute('title'),aria:el.getAttribute('aria-label'),text:(el.innerText||el.textContent||'').trim().slice(0,40),
-      html:String(el.outerHTML||'').slice(0,220)
-    };});
-    if(clickables.length>=2) reset=[clickables[1]];
-    else return JSON.stringify({ok:false,error:'Không tìm được nút X cạnh bộ lọc Tất cả. Chưa thao tác.',resetMatches:reset.length,tooltipNodes:resetNodes.length,allTextMatches:allText.length,anchor:anchor?String(anchor.outerHTML).slice(0,500):null,nearbyControls:diagnostic});
+    var semantic=details.filter(function(x){
+      var t=norm([x.text,x.title,x.aria,x.cls,JSON.stringify(x.attrs)].join(' '));
+      return /reset|clear|refresh|search|tim kiem|dat lai|xoa|close|cancel/.test(t);
+    });
+    return JSON.stringify({ok:false,error:'Không có định danh ngữ nghĩa duy nhất cho nút Đặt lại tìm kiếm. Chế độ chẩn đoán đã ghi nhận các nút đang hiển thị; chưa bấm nút nào.',resetMatches:reset.length,tooltipNodes:resetNodes.length,visibleControlCount:details.length,semanticCandidates:semantic,controls:details});
   }
   reset[0].click();
   function labelOf(el) {
