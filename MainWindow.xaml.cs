@@ -2319,7 +2319,7 @@ namespace PatientAppointmentManager
                 var prepareInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(prepare.Result));
                 if(!prepareInfo.ContainsKey("ok")||!Convert.ToBoolean(prepareInfo["ok"]))
                 {
-                    string diagnostic=prepareInfo.ContainsKey("groups")?serializer.Serialize(prepareInfo["groups"]):"Không có dữ liệu cụm nút.";
+                    string diagnostic=prepareInfo.ContainsKey("groups")?new JavaScriptSerializer().Serialize(prepareInfo["groups"]):"Không có dữ liệu cụm nút.";
                     throw new Exception((prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.")+
                         "\n\nThông tin nút cạnh bộ lọc Tất cả:\n"+diagnostic);
                 }
