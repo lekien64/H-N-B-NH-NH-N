@@ -2233,6 +2233,7 @@ namespace PatientAppointmentManager
             {
                 var frame=ActiveBrowser.GetMainFrame();
                 if(frame==null||!frame.IsValid){ShowAppMessage("Không đọc được trang hiện tại.","Đối soát");return;}
+                IsEnabled=false;
                 dlg.Show();
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
                 var reset=await frame.EvaluateScriptAsync(ReconcileResetScrollScript);
@@ -2297,7 +2298,7 @@ namespace PatientAppointmentManager
             }
             catch(OperationCanceledException){finished=true;dlg.Close();ShowAppMessage("Đã hủy đối soát. Kết quả thu thập dở dang không được sử dụng.","Đối soát");}
             catch(Exception ex){finished=true;dlg.Close();ShowAppMessage("Lỗi khi đối soát danh sách HIS.\n\n"+ex.Message,"Đối soát",MessageBoxButton.OK,MessageBoxImage.Error);}
-            finally{cts.Dispose();}
+            finally{IsEnabled=true;cts.Dispose();}
         }
 
         private async void ScanHospitalList_Click(object sender, RoutedEventArgs e)
