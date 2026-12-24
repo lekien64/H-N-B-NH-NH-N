@@ -2188,6 +2188,16 @@ namespace PatientAppointmentManager
 (function () {
   function norm(v) { return (v || '').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d'); }
   function visible(el) { if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0; }
+
+  // 1. Use HIS's own reset-search button. This restores the page's known default filter state.
+  var reset=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
+    if(!visible(el))return false;
+    var tip=norm([el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('data-original-title'),el.getAttribute('data-tooltip-content')].join(' '));
+    return tip.indexOf('dat lai tim kiem')>=0;
+  });
+  if(reset.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút Đặt lại tìm kiếm của HIS. Chưa thay đổi bộ lọc.',resetMatches:reset.length});
+  reset[0].click();
+
   function labelOf(el) {
     var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];
     if(el.id){var l=document.querySelector('label[for="'+el.id.replace(/"/g,'')+'"]');if(l)a.push(l.innerText);}
@@ -2197,21 +2207,24 @@ namespace PatientAppointmentManager
   var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
   var names=inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));});
   var codes=inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));});
-  if(names.length!==1||codes.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất ô Tên bệnh nhân và Mã bệnh nhân.',nameMatches:names.length,codeMatches:codes.length});
-  function clear(el){var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');if(d&&d.set)d.set.call(el,'');else el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}
-  clear(names[0]);clear(codes[0]);
+  if(names.length!==1||codes.length!==1)return JSON.stringify({ok:false,error:'Đã đặt lại tìm kiếm nhưng không xác định được hai ô Tên bệnh nhân và Mã bệnh nhân.',nameMatches:names.length,codeMatches:codes.length});
+  if(names[0].value||codes[0].value)return JSON.stringify({ok:false,error:'Nút đặt lại tìm kiếm chưa xóa hết nội dung hai ô tìm kiếm.',nameEmpty:!names[0].value,codeEmpty:!codes[0].value});
+
+  // 2. Select the CT service in a native select when the HIS exposes one.
   var selects=Array.prototype.slice.call(document.querySelectorAll('select')).filter(visible);
   var service=selects.filter(function(el){return /ky thuat|dich vu/.test(labelOf(el));});
   var serviceOk=false;
   if(service.length===1){
-    var sel=service[0],opt=Array.prototype.slice.call(sel.options).find(function(o){var t=norm(o.textContent);return /(^|\s)ct(\s|$|[-(])/.test(t)&&!/mri|xq|x-quang/.test(t);});
+    var sel=service[0],opt=Array.prototype.slice.call(sel.options).find(function(o){var t=norm(o.textContent);return /\bct\b/.test(t)&&!/mri|xq|x-quang/.test(t);});
     if(opt){sel.value=opt.value;sel.dispatchEvent(new Event('input',{bubbles:true}));sel.dispatchEvent(new Event('change',{bubbles:true}));serviceOk=true;}
   }
-  if(!serviceOk)return JSON.stringify({ok:false,error:'Không xác định được bộ chọn kỹ thuật CT. Hai ô tìm kiếm đã được xóa; chưa bắt đầu đọc.',nameEmpty:!names[0].value,codeEmpty:!codes[0].value});
+  if(!serviceOk)return JSON.stringify({ok:false,error:'Đã đặt lại tìm kiếm và xác nhận hai ô trống, nhưng chưa xác định được bộ chọn kỹ thuật CT. Chưa bắt đầu đọc.',nameEmpty:true,codeEmpty:true,serviceSelectMatches:service.length});
+
+  // 3. Apply the 30-day preset after CT is selected.
   var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
-  if(days.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút 30 Ngày; chưa bắt đầu đọc.',nameEmpty:!names[0].value,codeEmpty:!codes[0].value,serviceOk:true,dayButtonMatches:days.length});
+  if(days.length!==1)return JSON.stringify({ok:false,error:'Đã chọn CT nhưng không xác định duy nhất nút 30 Ngày. Chưa bắt đầu đọc.',nameEmpty:true,codeEmpty:true,serviceOk:true,dayButtonMatches:days.length});
   days[0].click();
-  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,nameEmpty:!names[0].value,codeEmpty:!codes[0].value});
+  return JSON.stringify({ok:true,resetClicked:true,serviceOk:true,dayClicked:true,nameEmpty:true,codeEmpty:true});
 })()";
 
         private const string ReconcileResetScrollScript = @"
