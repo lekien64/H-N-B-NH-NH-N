@@ -2184,6 +2184,36 @@ namespace PatientAppointmentManager
             dialog.ShowDialog();
         }
 
+        private const string ReconcilePrepareHisScript = @"
+(function () {
+  function norm(v) { return (v || '').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d'); }
+  function visible(el) { if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0; }
+  function labelOf(el) {
+    var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];
+    if(el.id){var l=document.querySelector('label[for="'+el.id.replace(/"/g,'')+'"]');if(l)a.push(l.innerText);}
+    var p=el.parentElement;for(var i=0;p&&i<3;i++,p=p.parentElement)a.push(p.innerText);
+    return norm(a.join(' '));
+  }
+  var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
+  var names=inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));});
+  var codes=inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));});
+  if(names.length!==1||codes.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất ô Tên bệnh nhân và Mã bệnh nhân.',nameMatches:names.length,codeMatches:codes.length});
+  function clear(el){var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');if(d&&d.set)d.set.call(el,'');else el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}
+  clear(names[0]);clear(codes[0]);
+  var selects=Array.prototype.slice.call(document.querySelectorAll('select')).filter(visible);
+  var service=selects.filter(function(el){return /ky thuat|dich vu/.test(labelOf(el));});
+  var serviceOk=false;
+  if(service.length===1){
+    var sel=service[0],opt=Array.prototype.slice.call(sel.options).find(function(o){var t=norm(o.textContent);return /(^|\s)ct(\s|$|[-(])/.test(t)&&!/mri|xq|x-quang/.test(t);});
+    if(opt){sel.value=opt.value;sel.dispatchEvent(new Event('input',{bubbles:true}));sel.dispatchEvent(new Event('change',{bubbles:true}));serviceOk=true;}
+  }
+  if(!serviceOk)return JSON.stringify({ok:false,error:'Không xác định được bộ chọn kỹ thuật CT. Hai ô tìm kiếm đã được xóa; chưa bắt đầu đọc.',nameEmpty:!names[0].value,codeEmpty:!codes[0].value});
+  var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
+  if(days.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút 30 Ngày; chưa bắt đầu đọc.',nameEmpty:!names[0].value,codeEmpty:!codes[0].value,serviceOk:true,dayButtonMatches:days.length});
+  days[0].click();
+  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,nameEmpty:!names[0].value,codeEmpty:!codes[0].value});
+})()";
+
         private const string ReconcileResetScrollScript = @"
 (function () {
  var table=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=table,h=null;
@@ -2235,6 +2265,17 @@ namespace PatientAppointmentManager
                 if(frame==null||!frame.IsValid){ShowAppMessage("Không đọc được trang hiện tại.","Đối soát");return;}
                 IsEnabled=false;
                 dlg.Show();
+                info.Text="Đang thiết lập bộ lọc HIS: kỹ thuật CT, 30 ngày và xóa hai ô tìm kiếm...";
+                var prepare=await frame.EvaluateScriptAsync(ReconcilePrepareHisScript);
+                if(!prepare.Success||prepare.Result==null)throw new Exception("Không thiết lập được bộ lọc HIS.");
+                var prepareInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(prepare.Result));
+                if(!prepareInfo.ContainsKey("ok")||!Convert.ToBoolean(prepareInfo["ok"]))
+                    throw new Exception(prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.");
+                if(!Convert.ToBoolean(prepareInfo["nameEmpty"])||!Convert.ToBoolean(prepareInfo["codeEmpty"]))
+                    throw new Exception("Ô tìm kiếm tên bệnh nhân hoặc mã bệnh nhân chưa trống.");
+                await Task.Delay(1200,cts.Token);
+                info.Text="Đang chờ HIS áp dụng bộ lọc và tải lại danh sách...";
+                await Task.Delay(1000,cts.Token);
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
                 var reset=await frame.EvaluateScriptAsync(ReconcileResetScrollScript);
                 if(!reset.Success)throw new Exception("Không thể đưa thanh cuộn về đầu danh sách.");
