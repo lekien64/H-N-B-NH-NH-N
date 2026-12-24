@@ -2184,124 +2184,120 @@ namespace PatientAppointmentManager
             dialog.ShowDialog();
         }
 
+        private const string ReconcileResetScrollScript = @"
+(function () {
+ var table=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=table,h=null;
+ while(n&&n!==document.body&&n!==document.documentElement){var s=getComputedStyle(n);if(/(auto|scroll)/.test(s.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
+ if(h){h.scrollTop=0;h.dispatchEvent(new Event('scroll',{bubbles:true}));return 'element';}
+ window.scrollTo(0,0);return 'window';
+})()";
+
         private const string ReconcileScrollScript = @"
 (function () {
-  function clean(v) { return (v || '').replace(/\s+/g, ' ').trim(); }
-  var table = document.querySelector('table._st-table_gefxy_208') || document.querySelector('table');
-  var host = null, node = table;
-  while (node && node !== document.body && node !== document.documentElement) {
-    var st = window.getComputedStyle(node);
-    if (/(auto|scroll)/.test(st.overflowY) && node.scrollHeight > node.clientHeight + 4) { host = node; break; }
-    node = node.parentElement;
-  }
-  var bodyText = clean(document.body ? document.body.innerText : '');
-  var match = bodyText.match(/All\s+([\d,]+)\s+Rows\s+loaded/i);
-  var total = match ? parseInt(match[1].replace(/,/g,''),10) : null;
-  var top, height, full, kind;
-  if (host) { top=host.scrollTop; height=host.clientHeight; full=host.scrollHeight; kind='element'; }
-  else { top=window.pageYOffset || document.documentElement.scrollTop || 0; height=window.innerHeight || document.documentElement.clientHeight; full=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight); kind='window'; }
-  return JSON.stringify({total:total,top:top,height:height,full:full,kind:kind,atBottom:(top+height>=full-8)});
+ var t=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=t,h=null;
+ while(n&&n!==document.body&&n!==document.documentElement){var s=getComputedStyle(n);if(/(auto|scroll)/.test(s.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
+ var text=(document.body?document.body.innerText:'').replace(/\s+/g,' ');
+ var m=text.match(/All\s+([\d,]+)\s+Rows\s+loaded/i),total=m?parseInt(m[1].replace(/,/g,''),10):null;
+ var top,height,full,kind;
+ if(h){top=h.scrollTop;height=h.clientHeight;full=h.scrollHeight;kind='element';}
+ else{top=window.pageYOffset||document.documentElement.scrollTop||0;height=window.innerHeight||document.documentElement.clientHeight;full=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);kind='window';}
+ return JSON.stringify({total:total,top:top,height:height,full:full,kind:kind,atBottom:top+height>=full-8});
 })()";
 
         private const string ReconcileAdvanceScript = @"
 (function () {
-  var table=document.querySelector('table._st-table_gefxy_208') || document.querySelector('table');
-  var node=table, host=null;
-  while(node && node!==document.body && node!==document.documentElement) {
-    var st=window.getComputedStyle(node);
-    if (/(auto|scroll)/.test(st.overflowY) && node.scrollHeight>node.clientHeight+4) { host=node; break; }
-    node=node.parentElement;
-  }
-  if(host) { var before=host.scrollTop; host.scrollTop=Math.min(host.scrollHeight,before+Math.max(200,Math.floor(host.clientHeight*0.78))); return host.scrollTop>before+2; }
-  var beforeY=window.pageYOffset || document.documentElement.scrollTop || 0;
-  var height=window.innerHeight || document.documentElement.clientHeight;
-  var full=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);
-  window.scrollTo(0,Math.min(full,beforeY+Math.max(200,Math.floor(height*0.78))));
-  return (window.pageYOffset || document.documentElement.scrollTop || 0)>beforeY+2;
+ var t=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=t,h=null;
+ while(n&&n!==document.body&&n!==document.documentElement){var s=getComputedStyle(n);if(/(auto|scroll)/.test(s.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
+ if(h){var b=h.scrollTop;h.scrollTop=Math.min(h.scrollHeight,b+Math.max(180,Math.floor(h.clientHeight*.72)));h.dispatchEvent(new Event('scroll',{bubbles:true}));return h.scrollTop>b+2;}
+ var y=window.pageYOffset||document.documentElement.scrollTop||0,ht=window.innerHeight||document.documentElement.clientHeight,full=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);
+ window.scrollTo(0,Math.min(full,y+Math.max(180,Math.floor(ht*.72))));return (window.pageYOffset||document.documentElement.scrollTop||0)>y+2;
 })()";
 
         private async void ReconcileHospitalList_Click(object sender, RoutedEventArgs e)
         {
             if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
-            {
-                ShowAppMessage("Hãy đăng nhập Supabase và tải dữ liệu tổ chức trước khi đối soát.");
-                return;
-            }
+            { ShowAppMessage("Hãy đăng nhập Supabase và tải dữ liệu tổ chức trước khi đối soát."); return; }
             if (ActiveBrowser == null || !ActiveBrowser.IsBrowserInitialized)
-            {
-                ShowAppMessage("Trình duyệt bệnh viện chưa sẵn sàng.", "Đối soát");
-                return;
-            }
+            { ShowAppMessage("Trình duyệt bệnh viện chưa sẵn sàng.", "Đối soát"); return; }
+
+            var cts=new CancellationTokenSource();
+            var dlg=new Window { Title="Đang đối soát danh sách HIS",Width=390,Height=165,
+                WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this,ResizeMode=ResizeMode.NoResize,
+                ShowInTaskbar=false,WindowStyle=WindowStyle.ToolWindow };
+            var info=new TextBlock { Text="Đang chuẩn bị...",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,12) };
+            var bar=new ProgressBar { Height=16,IsIndeterminate=true,Margin=new Thickness(0,0,0,12) };
+            var cancel=new Button { Content="Hủy đối soát",Width=110,Height=30,HorizontalAlignment=HorizontalAlignment.Right };
+            var panel=new StackPanel { Margin=new Thickness(18) };panel.Children.Add(info);panel.Children.Add(bar);panel.Children.Add(cancel);dlg.Content=panel;
+            bool finished=false;cancel.Click+=(s,a)=>cts.Cancel();dlg.Closing+=(s,a)=>{if(!finished)cts.Cancel();};
             try
             {
                 var frame=ActiveBrowser.GetMainFrame();
-                if(frame==null || !frame.IsValid) { ShowAppMessage("Không đọc được trang hiện tại.","Đối soát"); return; }
+                if(frame==null||!frame.IsValid){ShowAppMessage("Không đọc được trang hiện tại.","Đối soát");return;}
+                dlg.Show();
+                info.Text="Đang đưa thanh cuộn về đầu danh sách...";
+                var reset=await frame.EvaluateScriptAsync(ReconcileResetScrollScript);
+                if(!reset.Success)throw new Exception("Không thể đưa thanh cuộn về đầu danh sách.");
+                await Task.Delay(350,cts.Token);
+
                 var serializer=new JavaScriptSerializer();
                 var collected=new Dictionary<string,Dictionary<string,object>>(StringComparer.OrdinalIgnoreCase);
-                int? expected=null;
-                bool reachedBottom=false;
-                int passes=0;
-                while(passes<120)
+                int? expected=null;bool reachedBottom=false;int passes=0;
+                while(passes<160)
                 {
+                    cts.Token.ThrowIfCancellationRequested();
                     var scan=await frame.EvaluateScriptAsync(HospitalScanScript);
-                    if(!scan.Success || scan.Result==null) throw new Exception("Không đọc được dữ liệu HIS: "+scan.Message);
+                    if(!scan.Success||scan.Result==null)throw new Exception("Không đọc được dữ liệu HIS: "+scan.Message);
                     var payload=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(scan.Result));
-                    if(payload.ContainsKey("error")) { ShowAppMessage(Convert.ToString(payload["error"]),"Đối soát"); return; }
-                    var rows=payload.ContainsKey("rows") ? payload["rows"] as System.Collections.ArrayList : null;
-                    if(rows!=null)
+                    if(payload.ContainsKey("error"))throw new Exception(Convert.ToString(payload["error"]));
+                    var rows=payload.ContainsKey("rows")?payload["rows"] as System.Collections.ArrayList:null;
+                    if(rows!=null)foreach(var item in rows)
                     {
-                        foreach(var item in rows)
-                        {
-                            var d=item as Dictionary<string,object>; if(d==null) continue;
-                            string receipt=GetScanValue(d,"receiptCode"), patient=GetScanValue(d,"patientCode");
-                            if(string.IsNullOrWhiteSpace(receipt)||string.IsNullOrWhiteSpace(patient)) continue;
-                            string key=patient.Trim()+"|"+receipt.Trim();
-                            if(!collected.ContainsKey(key)) collected.Add(key,d);
-                        }
+                        var d=item as Dictionary<string,object>;if(d==null)continue;
+                        string receipt=GetScanValue(d,"receiptCode"),patient=GetScanValue(d,"patientCode");
+                        if(string.IsNullOrWhiteSpace(receipt)||string.IsNullOrWhiteSpace(patient))continue;
+                        string key=patient.Trim()+"|"+receipt.Trim();if(!collected.ContainsKey(key))collected.Add(key,d);
                     }
-                    var metaResponse=await frame.EvaluateScriptAsync(ReconcileScrollScript);
-                    if(!metaResponse.Success || metaResponse.Result==null) throw new Exception("Không xác định được vùng cuộn HIS.");
-                    var meta=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(metaResponse.Result));
-                    object totalValue;
-                    if(meta.TryGetValue("total",out totalValue) && totalValue!=null)
-                    { int parsed; if(int.TryParse(Convert.ToString(totalValue),out parsed)&&parsed>=0) expected=parsed; }
+                    var mr=await frame.EvaluateScriptAsync(ReconcileScrollScript);
+                    if(!mr.Success||mr.Result==null)throw new Exception("Không xác định được vùng cuộn HIS.");
+                    var meta=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(mr.Result));
+                    object tv;if(meta.TryGetValue("total",out tv)&&tv!=null){int n;if(int.TryParse(Convert.ToString(tv),out n)&&n>=0)expected=n;}
                     passes++;
-                    int visibleCount=rows==null?0:rows.Count;
-                    double full=meta.ContainsKey("full")?Convert.ToDouble(meta["full"]):0;
-                    double height=meta.ContainsKey("height")?Convert.ToDouble(meta["height"]):0;
-                    bool longViewport=full>height+12;
-                    bool shouldScroll=collected.Count>20 || (expected.HasValue && expected.Value>visibleCount) || longViewport;
-                    if(!shouldScroll) { reachedBottom=true; break; }
-                    bool atBottom=meta.ContainsKey("atBottom") && Convert.ToBoolean(meta["atBottom"]);
-                    if(atBottom) { reachedBottom=true; break; }
-                    var advance=await frame.EvaluateScriptAsync(ReconcileAdvanceScript);
-                    if(!advance.Success || advance.Result==null || !Convert.ToBoolean(advance.Result)) { reachedBottom=true; break; }
-                    await Task.Delay(500);
+                    info.Text=expected.HasValue?"Đang lấy danh sách: "+collected.Count+" / "+expected.Value+" dòng.\nKhông thao tác trên trang HIS trong lúc này.":"Đang lấy danh sách: "+collected.Count+" dòng.\nKhông thao tác trên trang HIS trong lúc này.";
+                    if(expected.HasValue&&expected.Value>0){bar.IsIndeterminate=false;bar.Maximum=expected.Value;bar.Value=Math.Min(collected.Count,expected.Value);}
+                    int visible=rows==null?0:rows.Count;
+                    double full=meta.ContainsKey("full")?Convert.ToDouble(meta["full"]):0,height=meta.ContainsKey("height")?Convert.ToDouble(meta["height"]):0;
+                    bool scroll=collected.Count>20||(expected.HasValue&&expected.Value>visible)||full>height+12;
+                    if(!scroll){reachedBottom=true;break;}
+                    if(meta.ContainsKey("atBottom")&&Convert.ToBoolean(meta["atBottom"])){reachedBottom=true;break;}
+                    var adv=await frame.EvaluateScriptAsync(ReconcileAdvanceScript);
+                    if(!adv.Success||adv.Result==null||!Convert.ToBoolean(adv.Result)){reachedBottom=true;break;}
+                    await Task.Delay(450,cts.Token);
                 }
-                var results=new List<HospitalScanRow>();
-                int number=0;
+                cts.Token.ThrowIfCancellationRequested();
+                var results=new List<HospitalScanRow>();int number=0;
                 foreach(var d in collected.Values)
                 {
-                    string receipt=GetScanValue(d,"receiptCode"), patient=GetScanValue(d,"patientCode");
+                    string receipt=GetScanValue(d,"receiptCode"),patient=GetScanValue(d,"patientCode");
                     var match=Database.FindLatestAppointment(patient,receipt,_selectedCloudOrganizationId);
                     var row=new HospitalScanRow { RowNumber=++number,ReceiptCode=receipt,PatientCode=patient,
                         PatientName=GetScanValue(d,"patientName"),Age=GetScanValue(d,"age"),Department=GetScanValue(d,"department"),
                         InjectionStatus=DetectInjectionStatus(GetScanValue(d,"serviceName")),OrderedAt=GetScanValue(d,"orderedAt"),
                         ServiceName=GetScanValue(d,"serviceName"),Room=GetScanValue(d,"room") };
-                    if(match!=null) { row.Status=match.Status=="Đã hẹn"?"ĐÃ CÓ LỊCH":"ĐÃ TRẢ HẸN"; row.ExistingAppointmentId=match.Id; row.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy"); row.ExistingShift=match.Shift; }
+                    if(match!=null){row.Status=match.Status=="Đã hẹn"?"ĐÃ CÓ LỊCH":"ĐÃ TRẢ HẸN";row.ExistingAppointmentId=match.Id;row.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy");row.ExistingShift=match.Shift;}
                     else row.Status="CHƯA CÓ LỊCH";
                     results.Add(row);
                 }
-                if(results.Count==0) { ShowAppMessage("Không thu thập được dòng chỉ định hợp lệ.","Đối soát"); return; }
-                string verification=expected.HasValue
-                    ? (results.Count==expected.Value?"Đã khớp số lượng HIS báo: "+expected.Value:"CHƯA ĐỦ: HIS báo "+expected.Value+" dòng, thu thập được "+results.Count+" dòng.")
-                    : "HIS không hiển thị tổng số dòng có thể xác minh. Chưa thể khẳng định đã thu thập đủ.";
-                if(passes>=120 && !reachedBottom) verification+=" Đã chạm giới hạn lượt cuộn, cần kiểm tra lại.";
-                ShowHospitalScanResults(results,true,"Đối soát thu thập "+results.Count+" dòng. "+verification);
-                if((expected.HasValue && results.Count!=expected.Value)||!expected.HasValue||(passes>=120&&!reachedBottom))
-                    ShowAppMessage(verification,"Kết quả đối soát",MessageBoxButton.OK,MessageBoxImage.Warning);
+                finished=true;dlg.Close();
+                if(results.Count==0){ShowAppMessage("Không thu thập được dòng chỉ định hợp lệ.","Đối soát");return;}
+                string verify=expected.HasValue?(results.Count==expected.Value?"Đã khớp số lượng HIS báo: "+expected.Value:"CHƯA ĐỦ: HIS báo "+expected.Value+" dòng, thu thập được "+results.Count+" dòng."):"HIS không hiển thị tổng số dòng để xác minh. Chưa thể khẳng định đã đủ.";
+                if(passes>=160&&!reachedBottom)verify+=" Đã chạm giới hạn lượt cuộn, cần kiểm tra lại.";
+                ShowHospitalScanResults(results,true,"Đối soát thu thập "+results.Count+" dòng. "+verify);
+                if((expected.HasValue&&results.Count!=expected.Value)||!expected.HasValue||(passes>=160&&!reachedBottom))
+                    ShowAppMessage(verify,"Kết quả đối soát",MessageBoxButton.OK,MessageBoxImage.Warning);
             }
-            catch(Exception ex) { ShowAppMessage("Lỗi khi đối soát danh sách HIS.\n\n"+ex.Message,"Đối soát",MessageBoxButton.OK,MessageBoxImage.Error); }
+            catch(OperationCanceledException){finished=true;dlg.Close();ShowAppMessage("Đã hủy đối soát. Kết quả thu thập dở dang không được sử dụng.","Đối soát");}
+            catch(Exception ex){finished=true;dlg.Close();ShowAppMessage("Lỗi khi đối soát danh sách HIS.\n\n"+ex.Message,"Đối soát",MessageBoxButton.OK,MessageBoxImage.Error);}
+            finally{cts.Dispose();}
         }
 
         private async void ScanHospitalList_Click(object sender, RoutedEventArgs e)
