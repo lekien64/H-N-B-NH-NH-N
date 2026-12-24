@@ -2191,7 +2191,7 @@ namespace PatientAppointmentManager
   function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
   if(navigator.onLine===false)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
   var before=resources();
-  // Tooltip của HIS có thể nằm trên phần tử con hoặc wrapper, không nhất thiết trên button.
+  // Prefer tooltip when available. Otherwise inspect the compact action toolbar next to the "Tất cả" filter.
   var resetNodes=Array.prototype.slice.call(document.querySelectorAll('[title],[aria-label],[data-original-title],[data-tooltip-content]')).filter(function(el){
     if(!visible(el))return false;
     var tip=norm([el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('data-original-title'),el.getAttribute('data-tooltip-content')].join(' '));
@@ -2202,8 +2202,27 @@ namespace PatientAppointmentManager
     var target=el.closest('button,[role=button],a')||el;
     if(visible(target)&&reset.indexOf(target)<0)reset.push(target);
   });
-  if(reset.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút X Đặt lại tìm kiếm.',resetMatches:reset.length,tooltipNodes:resetNodes.length,
-    candidates:resetNodes.slice(0,8).map(function(el){return {tag:el.tagName,cls:String(el.className||'').slice(0,120),title:el.getAttribute('title'),aria:el.getAttribute('aria-label')};})});
+  if(reset.length!==1) {
+    var all=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(visible);
+    var allFilter=all.filter(function(el){return norm(el.innerText||el.textContent)==='tat ca';});
+    var groups=[];
+    allFilter.forEach(function(el){
+      var p=el.parentElement;
+      for(var depth=0;p&&depth<5;depth++,p=p.parentElement){
+        var controls=Array.prototype.slice.call(p.querySelectorAll('button,[role=button],a')).filter(visible);
+        if(controls.length>=4&&controls.length<=10){
+          var info=controls.map(function(b){return {
+            tag:b.tagName,cls:String(b.className||'').slice(0,100),
+            title:b.getAttribute('title'),aria:b.getAttribute('aria-label'),
+            text:(b.innerText||b.textContent||'').trim().slice(0,40),
+            html:String(b.outerHTML||'').slice(0,350)
+          };});
+          groups.push({count:controls.length,controls:info});
+        }
+      }
+    });
+    return JSON.stringify({ok:false,error:'Chưa xác định an toàn nút X đặt lại tìm kiếm. Đã thu thập thông tin cụm nút cạnh bộ lọc Tất cả để xác định chính xác.',resetMatches:reset.length,tooltipNodes:resetNodes.length,groups:groups.slice(0,4)});
+  }
   reset[0].click();
   function labelOf(el) {
     var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];
