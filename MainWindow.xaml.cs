@@ -2318,7 +2318,11 @@ namespace PatientAppointmentManager
                 if(!prepare.Success||prepare.Result==null)throw new Exception("Không thiết lập được bộ lọc HIS.");
                 var prepareInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(prepare.Result));
                 if(!prepareInfo.ContainsKey("ok")||!Convert.ToBoolean(prepareInfo["ok"]))
-                    throw new Exception(prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.");
+                {
+                    string diagnostic=prepareInfo.ContainsKey("groups")?serializer.Serialize(prepareInfo["groups"]):"Không có dữ liệu cụm nút.";
+                    throw new Exception((prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.")+
+                        "\n\nThông tin nút cạnh bộ lọc Tất cả:\n"+diagnostic);
+                }
                 if(!Convert.ToBoolean(prepareInfo["receiptEmpty"])||!Convert.ToBoolean(prepareInfo["nameEmpty"])||!Convert.ToBoolean(prepareInfo["codeEmpty"]))
                     throw new Exception("Một trong ba ô Số phiếu, Mã bệnh nhân hoặc Tên bệnh nhân chưa trống.");
                 await Task.Delay(1800,cts.Token);
