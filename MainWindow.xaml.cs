@@ -2262,11 +2262,13 @@ namespace PatientAppointmentManager
  if(current==='ct'){
   var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
   if(days.length!==1)return JSON.stringify({ok:false,error:'Đã chọn CT nhưng không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length,currentValue:current});
-  // Snapshot the request counter immediately before the 30-day action.
-  // Requests caused by clearing filters or selecting CT must not count as the 30-day reload.
+  // Snapshot the current list immediately before clicking 30 Ngày.
+  // HIS reloads automatically after this click.
   var dayResourceCountBefore=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
+  var tableBefore=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table');
+  var rowCountBefore=tableBefore?Array.prototype.slice.call(tableBefore.querySelectorAll('tr')).filter(function(r){return r.querySelectorAll('td').length>=13&&r.getClientRects().length>0;}).length:0;
   days[0].click();
-  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,currentValue:current,dayResourceCountBefore:dayResourceCountBefore});
+  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,currentValue:current,dayResourceCountBefore:dayResourceCountBefore,rowCountBefore:rowCountBefore});
  }
  // Ant Design renders its dropdown in a portal, outside the .ant-select root.
  var dropdowns=Array.prototype.slice.call(document.querySelectorAll('.ant-select-dropdown')).filter(function(el){return visible(el)&&!el.classList.contains('ant-select-dropdown-hidden');});
@@ -2478,17 +2480,13 @@ private const string ReconcileFreshDataCheckScript = @"
                     throw new Exception("Không chọn được CT và kích hoạt 30 Ngày. Đã dừng để tránh lấy sai dữ liệu.\n\n"+diagnostic);
                 }
 
-                // CT is now selected. The same proven script has clicked 30 Ngày.
-                // HIS automatically reloads on this action; do not click Search again.
-                int dayResourceBefore=Convert.ToInt32(selectInfo["dayResourceCountBefore"]);
-                var baselineResult=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
-                if(!baselineResult.Success||baselineResult.Result==null)throw new Exception("Không đọc được trạng thái HIS sau khi chọn CT.");
-                var baselineInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(baselineResult.Result));
-                int baselineRows=Convert.ToInt32(baselineInfo["rowCount"]);
-                int baselineResources=Convert.ToInt32(baselineInfo["resourceCount"]);
-                info.Text="Đã chọn CT và bấm 30 Ngày. Đang chờ HIS tự tải lại danh sách...";
+                // HIS tự tải lại ngay khi bấm 30 Ngày. So sánh với snapshot lấy
+                // NGAY TRƯỚC cú click, không chụp baseline sau click vì phản hồi có thể rất nhanh.
+                int baselineRows=Convert.ToInt32(selectInfo["rowCountBefore"]);
+                int baselineResources=Convert.ToInt32(selectInfo["dayResourceCountBefore"]);
+                info.Text="Đã chọn CT và bấm 30 Ngày. Đang xác nhận HIS tải dữ liệu mới...";
                 bool listReloaded=false;
-                int lastRows=baselineRows,quietAfterReload=0,lastResources=baselineResources;
+                int currentRows=baselineRows,currentResources=baselineResources;
                 for(int waitAttempt=0;waitAttempt<120;waitAttempt++)
                 {
                     cts.Token.ThrowIfCancellationRequested();
@@ -2496,28 +2494,21 @@ private const string ReconcileFreshDataCheckScript = @"
                     if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được quá trình HIS tải lại sau khi chọn 30 Ngày.");
                     var state=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
                     if(!Convert.ToBoolean(state["online"]))throw new Exception("HIS ngoại tuyến. Đã dừng để không dùng dữ liệu cũ.");
-                    int rows=Convert.ToInt32(state["rowCount"]);
-                    int resources=Convert.ToInt32(state["resourceCount"]);
-                    bool loading=Convert.ToBoolean(state["loading"]);
-                    // The known old daily list is around 36-40 rows; 30-day data must
-                    // replace it before the infinite-scroll collector is allowed to run.
-                    if(rows!=baselineRows || resources>baselineResources)listReloaded=true;
-                    if(listReloaded)
-                    {
-                        bool unchanged=rows==lastRows&&resources==lastResources&&!loading;
-                        quietAfterReload=unchanged?quietAfterReload+1:0;
-                        info.Text="HIS đang tải lại dữ liệu 30 ngày: "+rows+" dòng đang hiển thị...";
-                        if(quietAfterReload>=5)break;
-                    }
-                    else
-                    {
-                        info.Text="Đang chờ HIS thay danh sách cũ bằng dữ liệu 30 ngày... ("+(waitAttempt+1)+"/120)";
-                    }
-                    lastRows=rows;lastResources=resources;
+                    currentRows=Convert.ToInt32(state["rowCount"]);
+                    currentResources=Convert.ToInt32(state["resourceCount"]);
+                    // Chỉ cần xác nhận có thay đổi sau cú click. Không đòi resource
+                    // counter và số dòng đứng yên, vì HIS tải nối tiếp/infinite scroll.
+                    if(currentRows!=baselineRows || currentResources>baselineResources)
+                    { listReloaded=true; break; }
+                    info.Text="Đang chờ HIS thay danh sách cũ bằng dữ liệu 30 Ngày... ("+(waitAttempt+1)+"/120)";
                     await Task.Delay(500,cts.Token);
                 }
-                if(!listReloaded||quietAfterReload<5)
-                    throw new Exception("HIS chưa xác nhận thay danh sách cũ bằng dữ liệu 30 Ngày. Số dòng trước: "+baselineRows+", hiện tại: "+lastRows+". Đã dừng, chưa thu thập dữ liệu.");
+                if(!listReloaded)
+                    throw new Exception("HIS chưa ghi nhận thay đổi dữ liệu sau khi bấm 30 Ngày. Số dòng trước: "+baselineRows+", hiện tại: "+currentRows+". Đã dừng để tránh lấy dữ liệu cũ.");
+                // Cho giao diện một khoảng ngắn để hoàn tất render. Phần tải nối tiếp
+                // còn lại sẽ do vòng cuộn/thu thập phía dưới xử lý.
+                info.Text="HIS đã thay danh sách sau khi chọn 30 Ngày ("+currentRows+" dòng). Đang chuẩn bị thu thập...";
+                await Task.Delay(1500,cts.Token);
                 info.Text="Đã áp dụng bộ lọc Loại dịch vụ CT và 30 ngày. Đang chuẩn bị cuộn danh sách...";
                 await Task.Delay(500,cts.Token);
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
