@@ -2191,52 +2191,44 @@ namespace PatientAppointmentManager
   function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
   if(navigator.onLine===false)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
   var before=resources();
-  // First try explicit accessible tooltip metadata. If absent, collect diagnostics only.
-  var resetNodes=Array.prototype.slice.call(document.querySelectorAll('[title],[aria-label],[data-original-title],[data-tooltip-content]')).filter(function(el){
-    if(!visible(el))return false;
-    var tip=norm([el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('data-original-title'),el.getAttribute('data-tooltip-content')].join(' '));
-    return tip.indexOf('dat lai tim kiem')>=0;
-  });
+  // Find the reset-search button by its stable toolbar relationship, not screen coordinates.
+  // HIS toolbar renders Search, Clear filters (X), Refresh as adjacent icon buttons
+  // inside the same ant-form-item-control-input-content container.
+  var allButtons=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a,input[type=button],input[type=reset]')).filter(visible);
+  function cls(el){return String(el.className&&el.className.baseVal!==undefined?el.className.baseVal:el.className||'');}
+  function iconText(el){
+    var svg=el.querySelector('svg');
+    if(!svg)return '';
+    return Array.prototype.slice.call(svg.querySelectorAll('path,circle,rect,line,polyline,polygon')).map(function(p){
+      return [p.tagName,p.getAttribute('d')||'',p.getAttribute('class')||'',p.getAttribute('fill')||'',p.getAttribute('stroke')||''].join(' ');
+    }).join(' ').toLowerCase();
+  }
   var reset=[];
-  resetNodes.forEach(function(el){
-    var target=el.closest('button,[role=button],a')||el;
-    if(visible(target)&&reset.indexOf(target)<0)reset.push(target);
-  });
-  // Diagnostic-first discovery: inspect every visible interactive control and its icon semantics.
-  // Never click a control based only on screen coordinates or ordinal position.
-  if(reset.length!==1) {
-    var controls=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a,input[type=button],input[type=reset]')).filter(visible);
-    var details=controls.map(function(el,index){
-      var r=el.getBoundingClientRect(),svg=el.querySelector('svg');
-      var paths=svg?Array.prototype.slice.call(svg.querySelectorAll('path,circle,rect,line,polyline,polygon')).map(function(n){
-        return {tag:n.tagName,d:n.getAttribute('d'),cls:n.getAttribute('class'),fill:n.getAttribute('fill'),stroke:n.getAttribute('stroke')};
-      }).slice(0,5):[];
-      var img=el.querySelector('img');
-      var attrs={};
-      Array.prototype.slice.call(el.attributes||[]).forEach(function(a){attrs[a.name]=String(a.value).slice(0,160);});
-      var parent=el.parentElement;
-      return {
-        index:index,tag:el.tagName,role:el.getAttribute('role'),
-        text:(el.innerText||el.textContent||el.value||'').trim().slice(0,80),
-        title:el.getAttribute('title'),aria:el.getAttribute('aria-label'),
-        cls:String(el.className&&el.className.baseVal!==undefined?el.className.baseVal:el.className||'').slice(0,180),
-        attrs:attrs,svgClass:svg?svg.getAttribute('class'):null,svgPaths:paths,
-        img:img?{src:img.getAttribute('src'),alt:img.getAttribute('alt')}:null,
-        parentTag:parent?parent.tagName:null,parentClass:parent?String(parent.className||'').slice(0,160):null,
-        rect:{x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)}
-      };
+  for(var bi=0;bi<allButtons.length;bi++){
+    var candidate=allButtons[bi], parent=candidate.parentElement;
+    if(!parent||!parent.classList||!parent.classList.contains('ant-form-item-control-input-content'))continue;
+    var siblings=Array.prototype.slice.call(parent.children).filter(function(el){
+      return visible(el)&&(el.tagName==='BUTTON'||el.getAttribute('role')==='button'||el.tagName==='A');
     });
-    var semantic=details.filter(function(x){
-      var t=norm([x.text,x.title,x.aria,x.cls,JSON.stringify(x.attrs),x.svgClass].join(' '));
-      // Exclude date-picker clear affordances; list only compact icon controls likely belonging to search toolbar.
-      if(t.indexOf('ant-picker-clear')>=0)return false;
-      return !!x.svgPaths.length || /reset|clear|refresh|search|tim kiem|dat lai|xoa/.test(t);
-    }).map(function(x){
-      var d=x.svgPaths.length?String(x.svgPaths[0].d||'').slice(0,100):'';
-      return {i:x.index,tag:x.tag,txt:x.text,cls:x.cls.slice(0,90),title:x.title,aria:x.aria,
-        svg:d,parent:x.parentTag+':'+String(x.parentClass||'').slice(0,70),rect:x.rect};
-    }).slice(0,35);
-    return JSON.stringify({ok:false,error:'Không có định danh ngữ nghĩa duy nhất cho nút Đặt lại tìm kiếm. Đã liệt kê các nút có biểu tượng/thuộc tính liên quan; chưa bấm nút nào.',resetMatches:reset.length,tooltipNodes:resetNodes.length,visibleControlCount:details.length,candidateCount:semantic.length,candidates:semantic});
+    var pos=siblings.indexOf(candidate);
+    if(pos<1||pos+1>=siblings.length)continue;
+    var prev=siblings[pos-1],next=siblings[pos+1];
+    var prevIcon=iconText(prev),thisIcon=iconText(candidate),nextIcon=iconText(next);
+    // The clear control is the middle icon between the search and refresh controls.
+    var searchLike=/search|magnif|\bmagnifying\b/.test(cls(prev)+' '+prevIcon) ||
+      /M.*[Ll].*\d/.test(prevIcon);
+    var refreshLike=/refresh|reload|sync/.test(cls(next)+' '+nextIcon) ||
+      (/a9|rotate|refresh/.test(nextIcon)&&nextIcon.length>20);
+    var clearLike=/close|clear|close-circle|anticon-close/.test(cls(candidate)+' '+thisIcon) ||
+      (thisIcon.length>0 && !/M21 12a9/.test(thisIcon));
+    if(searchLike&&refreshLike&&clearLike)reset.push(candidate);
+  }
+  // If icon path semantics are not sufficient, accept exactly one middle button
+  // only when it is bracketed by the recognized search and refresh controls.
+  if(reset.length!==1) {
+    var compact=allButtons.filter(function(el){return el.parentElement&&el.parentElement.classList&&el.parentElement.classList.contains('ant-form-item-control-input-content');});
+    var diag=compact.map(function(el,i){var r=el.getBoundingClientRect();return {i:i,cls:cls(el).slice(0,100),icon:iconText(el).slice(0,140),rect:{x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)}};});
+    return JSON.stringify({ok:false,error:'Tìm thấy cụm nút nhưng chưa xác minh được duy nhất nút X. Chưa bấm nút nào.',toolbarButtonCount:compact.length,toolbarButtons:diag.slice(0,12)});
   }
   reset[0].click();
   function labelOf(el) {
