@@ -2267,13 +2267,15 @@ namespace PatientAppointmentManager
   options[0].click();
   return JSON.stringify({ok:false,stage:'verify',currentValue:currentValue()});
  }
- if(expanded||root.getAttribute('data-reconcile-open-requested')==='1')
-  return JSON.stringify({ok:false,stage:'waitPopup',currentValue:current,expanded:expanded,dropdownCount:dropdowns.length});
+ if(expanded||root.classList.contains('ant-select-open'))
+  return JSON.stringify({ok:false,stage:'waitPopup',currentValue:current,expanded:expanded,dropdownCount:dropdowns.length,rootClass:String(root.className||''),inputExpanded:(root.querySelector('input')||{}).getAttribute?root.querySelector('input').getAttribute('aria-expanded'):null});
  var trigger=root.querySelector('.ant-select-selector');
  if(!trigger)return JSON.stringify({ok:false,error:'Tìm thấy bộ lọc Loại dịch vụ nhưng không có vùng bấm mở.',root:info(root)});
- root.setAttribute('data-reconcile-open-requested','1');
- trigger.click();
- return JSON.stringify({ok:false,stage:'opened',currentValue:current});
+ // rc-select opens on mousedown; HTMLElement.click() alone does not reliably open it.
+ var down=new MouseEvent('mousedown',{bubbles:true,cancelable:true,view:window,button:0});
+ trigger.dispatchEvent(down);
+ trigger.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,view:window,button:0}));
+ return JSON.stringify({ok:false,stage:'opened',currentValue:current,rootClass:String(root.className||''),inputExpanded:(root.querySelector('input')||{}).getAttribute?root.querySelector('input').getAttribute('aria-expanded'):null});
 })()";
 
                 private const string ReconcileVerifyResetScript = @"
