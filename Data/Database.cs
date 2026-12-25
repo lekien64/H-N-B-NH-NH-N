@@ -446,12 +446,12 @@ AND Status = 'Đã hẹn'";
                 using (var cmd = c.CreateCommand())
                 {
                     cmd.CommandText = @"SELECT Id, PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus, AppointmentDate, Shift, Status, CreatedAt
-FROM Appointments WHERE PatientCode=@p AND ExamCode=@e AND Status='Đã hẹn'";
+FROM Appointments WHERE PatientCode=@p AND TRIM(ServiceName)=TRIM(@service) AND Status IN ('Chờ tiếp nhận','Hủy tiếp nhận')";
                     if (!string.IsNullOrWhiteSpace(cloudOrganizationId))
                         cmd.CommandText += " AND CloudOrganizationId=@cloudOrg";
                     cmd.CommandText += " ORDER BY Id DESC LIMIT 1";
                     cmd.Parameters.AddWithValue("@p", patientCode ?? "");
-                    cmd.Parameters.AddWithValue("@e", receiptCode ?? "");
+                    cmd.Parameters.AddWithValue("@service", receiptCode ?? "");
                     if (!string.IsNullOrWhiteSpace(cloudOrganizationId))
                         cmd.Parameters.AddWithValue("@cloudOrg", cloudOrganizationId);
                     using (var reader = cmd.ExecuteReader())
@@ -484,12 +484,12 @@ FROM Appointments WHERE PatientCode=@p AND ExamCode=@e AND Status='Đã hẹn'";
                 using (var cmd = c.CreateCommand())
                 {
                     cmd.CommandText = @"SELECT Id, PatientCode, PatientName, Department, ExamCode, ServiceName, InjectionStatus, AppointmentDate, Shift, Status, CreatedAt
-FROM Appointments WHERE PatientCode=@p AND ExamCode=@e";
+FROM Appointments WHERE PatientCode=@p AND TRIM(ServiceName)=TRIM(@service)";
                     if (!string.IsNullOrWhiteSpace(cloudOrganizationId))
                         cmd.CommandText += " AND CloudOrganizationId=@cloudOrg";
                     cmd.CommandText += " ORDER BY Id DESC LIMIT 1";
                     cmd.Parameters.AddWithValue("@p", patientCode ?? "");
-                    cmd.Parameters.AddWithValue("@e", receiptCode ?? "");
+                    cmd.Parameters.AddWithValue("@service", receiptCode ?? "");
                     if (!string.IsNullOrWhiteSpace(cloudOrganizationId))
                         cmd.Parameters.AddWithValue("@cloudOrg", cloudOrganizationId);
                     using (var reader = cmd.ExecuteReader())
@@ -539,7 +539,7 @@ VALUES
 (
     @p, @n, @department,
     @e, @s, @injection, @d,
-    @h, 'Đã hẹn', @now
+    @h, 'Chờ tiếp nhận', @now
 )";
 
                     cmd.Parameters.AddWithValue("@p", a.PatientCode ?? "");
@@ -639,10 +639,11 @@ AND date(AppointmentDate) <= date(@to)";
                     }
 
                     if (!includeReturned)
-                        sql += " AND Status = 'Đã hẹn'";
+                        sql += " AND Status NOT IN ('Đã trả hẹn','Đã trả lịch')";
 
                     sql += @"
 ORDER BY
+    CASE WHEN Status = 'Hủy tiếp nhận' THEN 1 ELSE 0 END,
     AppointmentDate,
     CASE TRIM(Shift)
         WHEN 'Sáng' THEN 0
@@ -1046,10 +1047,10 @@ VALUES(@p,@n,@department,@e,@service,@injection,@date,@shift,@status,@created,@r
 
                     cmd.CommandText = @"
 UPDATE Appointments
-SET Status = 'Đã trả lịch',
+SET Status = 'Đã trả hẹn',
     ReturnedAt = @now
 WHERE Id = @id
-AND Status = 'Đã hẹn'";
+AND Status IN ('Chờ tiếp nhận','Hủy tiếp nhận')";
 
                     cmd.Parameters.AddWithValue("@now", DateTime.Now.ToString("s"));
                     cmd.Parameters.AddWithValue("@id", id);
