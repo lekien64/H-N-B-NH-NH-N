@@ -2216,8 +2216,9 @@ namespace PatientAppointmentManager
       if(close&&group[0].el===a.el)clusters.push(group);
     }
   });
-  // Keep only a cluster whose buttons are in one parent control container.
-  clusters=clusters.filter(function(g){return g.every(function(x){return x.el.parentElement===g[0].el.parentElement;});});
+  // Ant Design may wrap each toolbar button in a separate form-item DIV.
+  // The stable identity is the unique four-icon sequence on one horizontal row,
+  // not a shared immediate parent.
   if(clusters.length!==1){
     var diag=controls.map(function(x,i){return {i:i,cls:x.cl.slice(0,90),icon:x.icon.slice(0,100),rect:{x:Math.round(x.x),y:Math.round(x.y),w:Math.round(x.w),h:Math.round(x.h)}};});
     return JSON.stringify({ok:false,error:'Không xác định duy nhất cụm 4 nút Tìm kiếm, X, Làm mới, Tải xuống. Chưa bấm nút nào.',clusterCount:clusters.length,toolbarButtons:diag.slice(0,20)});
