@@ -2236,11 +2236,27 @@ namespace PatientAppointmentManager
     return JSON.stringify({ok:false,error:'Đã bấm X nhưng không xác định đủ ba ô Số phiếu, Mã bệnh nhân và Tên bệnh nhân.',receiptMatches:receipt.length,nameMatches:names.length,codeMatches:codes.length});
   if(receipt[0].value||names[0].value||codes[0].value)
     return JSON.stringify({ok:false,error:'Nút X chưa xóa hết ba ô tìm kiếm.',receiptEmpty:!receipt[0].value,nameEmpty:!names[0].value,codeEmpty:!codes[0].value});
-  var serviceButtons=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],div')).filter(function(el){
-    return visible(el)&&norm(el.innerText||el.textContent)==='loai dich vu'&&el.children.length<5;
+  // Locate the service-type selector by visible placeholder/label, independent of layout wrappers.
+  var serviceRoots=Array.prototype.slice.call(document.querySelectorAll('.ant-select,[role=combobox],select')).filter(function(el){
+    if(!visible(el))return false;
+    var t=norm((el.innerText||el.textContent||'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.getAttribute('placeholder')||''));
+    return t.indexOf('loai dich vu')>=0;
   });
-  if(serviceButtons.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất danh sách Loại dịch vụ.',serviceButtonMatches:serviceButtons.length});
-  serviceButtons[0].click();
+  if(serviceRoots.length===0){
+    var labels=Array.prototype.slice.call(document.querySelectorAll('label,span,div')).filter(function(el){
+      return visible(el)&&norm(el.textContent)==='loai dich vu'&&el.children.length<=2;
+    });
+    labels.forEach(function(label){
+      var p=label;for(var i=0;i<4&&p;i++,p=p.parentElement){
+        var candidate=p.querySelector('.ant-select,[role=combobox],select');
+        if(candidate&&visible(candidate))serviceRoots.push(candidate);
+      }
+    });
+    serviceRoots=serviceRoots.filter(function(el,i,arr){return arr.indexOf(el)===i;});
+  }
+  if(serviceRoots.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất danh sách Loại dịch vụ.',serviceButtonMatches:serviceRoots.length});
+  var serviceTarget=serviceRoots[0].querySelector('.ant-select-selector')||serviceRoots[0];
+  serviceTarget.click();
   var ctOptions=Array.prototype.slice.call(document.querySelectorAll('[role=option],li,button,div,span')).filter(function(el){
     return visible(el)&&norm(el.innerText||el.textContent)==='ct'&&el.children.length===0;
   });
