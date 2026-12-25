@@ -2284,7 +2284,7 @@ namespace PatientAppointmentManager
 
                 private const string ReconcileVerifyResetScript = @"
 (function () {
- function norm(v){return (v||'').replace(/\\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/đ/g,'d');}
+ function norm(v){return (v||'').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
  function visible(el){if(!el)return false;var s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&el.getClientRects().length>0;}
  function labelOf(el){var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];var p=el.parentElement;for(var i=0;p&&i<3;i++,p=p.parentElement)a.push(p.innerText);return norm(a.join(' '));}
  var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
@@ -2368,7 +2368,7 @@ private const string ReconcileFreshDataCheckScript = @"
                 if(!prepareInfo.ContainsKey("ok")||!Convert.ToBoolean(prepareInfo["ok"]))
                 {
                     var diagnosticData=new Dictionary<string,object>();
-                    foreach(string key in new[]{"visibleControlCount","candidateCount","toolbarButtonCount","toolbarButtons","candidates","semanticCandidates","controls"})
+                    foreach(string key in new[]{"visibleControlCount","candidateCount","toolbarButtonCount","toolbarButtons","candidates","semanticCandidates","controls","ctOptionMatches","visibleDropdowns","options","selectedValue","receiptMatches","nameMatches","codeMatches"})
                         if(prepareInfo.ContainsKey(key))diagnosticData[key]=prepareInfo[key];
                     string diagnostic=diagnosticData.Count>0?new JavaScriptSerializer(){MaxJsonLength=1024*1024}.Serialize(diagnosticData):"Không có dữ liệu nút trả về từ JavaScript.";
                     throw new Exception((prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.")+
