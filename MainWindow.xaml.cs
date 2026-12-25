@@ -2246,7 +2246,16 @@ namespace PatientAppointmentManager
  function info(el){var r=el.getBoundingClientRect();return {tag:el.tagName,cls:String(el.className||''),text:(el.innerText||el.textContent||'').trim().slice(0,80),x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};}
  var placeholders=Array.prototype.slice.call(document.querySelectorAll('.ant-select-selection-placeholder')).filter(function(el){return visible(el)&&norm(el.textContent)==='loai dich vu';});
  var roots=placeholders.map(function(el){return el.closest('.ant-select');}).filter(function(el,i,arr){return el&&visible(el)&&arr.indexOf(el)===i;});
- if(roots.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất bộ lọc Loại dịch vụ qua placeholder Ant Design.',placeholderMatches:placeholders.length,serviceRoots:roots.length});
+ // Once CT has been selected, Ant Design removes the placeholder. In that state
+ // identify the same select by its selected value instead of requiring placeholder.
+ if(roots.length===0){
+  roots=Array.prototype.slice.call(document.querySelectorAll('.ant-select')).filter(function(el){
+   if(!visible(el))return false;
+   var item=el.querySelector('.ant-select-selection-item');
+   return item&&norm(item.textContent||item.getAttribute('title')||'')==='ct';
+  });
+ }
+ if(roots.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất bộ lọc Loại dịch vụ (placeholder hoặc giá trị CT đã chọn).',placeholderMatches:placeholders.length,serviceRoots:roots.length,selectedCtRoots:Array.prototype.slice.call(document.querySelectorAll('.ant-select')).filter(function(el){var item=el.querySelector('.ant-select-selection-item');return visible(el)&&item&&norm(item.textContent||item.getAttribute('title')||'')==='ct';}).length});
  var root=roots[0];
  function currentValue(){var selected=root.querySelector('.ant-select-selection-item');if(selected)return norm(selected.textContent||selected.getAttribute('title')||'');var ph=root.querySelector('.ant-select-selection-placeholder');return norm(ph?ph.textContent:root.textContent);}
  var current=currentValue();
