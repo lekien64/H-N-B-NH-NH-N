@@ -2455,105 +2455,69 @@ private const string ReconcileFreshDataCheckScript = @"
                         "Số phiếu: "+Convert.ToString(resetInfo["receiptValue"])+"\n"+
                         "Tên bệnh nhân: "+Convert.ToString(resetInfo["nameValue"])+"\n"+
                         "Mã bệnh nhân: "+Convert.ToString(resetInfo["codeValue"]));
-                info.Text="Đang chọn 30 Ngày trước khi chọn CT...";
-                var dayFirstResult=await frame.EvaluateScriptAsync(ReconcileSelect30DaysScript);
-                if(!dayFirstResult.Success||dayFirstResult.Result==null)throw new Exception("Không thực hiện được lựa chọn 30 Ngày trước CT.");
-                var dayFirstInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(dayFirstResult.Result));
-                if(!Convert.ToBoolean(dayFirstInfo["ok"]))throw new Exception(Convert.ToString(dayFirstInfo["error"]));
-                int dayFirstBefore=Convert.ToInt32(dayFirstInfo["resourceCountBefore"]);
-                bool dayFirstRequest=false;
-                Dictionary<string,object> dayFirstFresh=null;
-                for(int waitAttempt=0;waitAttempt<60;waitAttempt++)
-                {
-                    cts.Token.ThrowIfCancellationRequested();
-                    var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
-                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được HIS khi tải 30 Ngày trước CT.");
-                    dayFirstFresh=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
-                    if(!Convert.ToBoolean(dayFirstFresh["online"]))throw new Exception("HIS ngoại tuyến khi tải 30 Ngày.");
-                    if(Convert.ToInt32(dayFirstFresh["resourceCount"])>dayFirstBefore){dayFirstRequest=true;break;}
-                    info.Text="Đang chờ HIS nhận yêu cầu 30 Ngày trước CT... ("+(waitAttempt+1)+"/60)";
-                    await Task.Delay(500,cts.Token);
-                }
-                if(!dayFirstRequest)throw new Exception("Chọn 30 Ngày nhưng HIS không gửi yêu cầu tải dữ liệu mới.");
-                int dayQuiet=0,dayLastResources=-1,dayLastRows=-1,dayLastTotal=-2;
-                for(int waitAttempt=0;waitAttempt<120;waitAttempt++)
-                {
-                    cts.Token.ThrowIfCancellationRequested();
-                    var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
-                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được tiến trình tải 30 Ngày trước CT.");
-                    dayFirstFresh=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
-                    int resources=Convert.ToInt32(dayFirstFresh["resourceCount"]);
-                    int rows=Convert.ToInt32(dayFirstFresh["rowCount"]);
-                    int total=dayFirstFresh["total"]==null?-1:Convert.ToInt32(dayFirstFresh["total"]);
-                    bool loading=Convert.ToBoolean(dayFirstFresh["loading"]);
-                    bool unchanged=resources==dayLastResources&&rows==dayLastRows&&total==dayLastTotal;
-                    dayQuiet=!loading&&unchanged?dayQuiet+1:0;
-                    dayLastResources=resources;dayLastRows=rows;dayLastTotal=total;
-                    info.Text="Đang chờ HIS tải xong 30 Ngày trước CT: "+rows+" dòng...";
-                    if(dayQuiet>=5)break;
-                    await Task.Delay(500,cts.Token);
-                }
-                if(dayQuiet<5)throw new Exception("HIS chưa tải ổn định danh sách 30 Ngày trước khi chọn CT. Không đối soát dữ liệu cũ.");
-                info.Text="Đã tải xong 30 Ngày. Đang chọn CT trong Loại dịch vụ...";
+                // Preserve the previously proven order: select CT first, then click 30 Ngày.
+                info.Text="Đang chọn CT trong Loại dịch vụ...";
                 Dictionary<string,object> selectInfo=null;
                 bool serviceVerified=false;
-                for(int selectAttempt=0;selectAttempt<4;selectAttempt++)
+                for(int selectAttempt=0;selectAttempt<6;selectAttempt++)
                 {
                     cts.Token.ThrowIfCancellationRequested();
                     var selectCt=await frame.EvaluateScriptAsync(ReconcileSelectCtAndDaysScript);
                     if(!selectCt.Success||selectCt.Result==null)throw new Exception("Không thực hiện được lựa chọn CT trong HIS.");
                     selectInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(selectCt.Result));
-                    if(selectInfo.ContainsKey("ok")&&Convert.ToBoolean(selectInfo["ok"])&&selectInfo.ContainsKey("serviceOk")&&Convert.ToBoolean(selectInfo["serviceOk"]))
+                    if(selectInfo.ContainsKey("serviceOk")&&Convert.ToBoolean(selectInfo["serviceOk"])&&
+                       selectInfo.ContainsKey("dayClicked")&&Convert.ToBoolean(selectInfo["dayClicked"]))
                     { serviceVerified=true;break; }
                     if(!selectInfo.ContainsKey("stage"))break;
-                    info.Text=selectInfo["stage"].ToString()=="opened"?"Đã mở Loại dịch vụ, đang chờ popup...":"Đang xác minh HIS đã chọn CT...";
+                    info.Text=Convert.ToString(selectInfo["stage"])=="opened"?"Đã mở Loại dịch vụ, đang chờ popup...":"Đang xác minh HIS đã chọn CT...";
                     await Task.Delay(500,cts.Token);
                 }
                 if(!serviceVerified)
                 {
                     var diagnostic=new JavaScriptSerializer(){MaxJsonLength=1024*1024}.Serialize(selectInfo??new Dictionary<string,object>());
-                    throw new Exception("Không xác minh được Loại dịch vụ CT. Đã dừng đối soát, không lấy danh sách để tránh sai số.\n\n"+diagnostic);
+                    throw new Exception("Không chọn được CT và kích hoạt 30 Ngày. Đã dừng để tránh lấy sai dữ liệu.\n\n"+diagnostic);
                 }
-                info.Text="Đã chọn 30 Ngày trước CT và xác minh CT. Đang bấm Tìm kiếm để áp dụng đồng thời hai bộ lọc...";
-                var submit=await frame.EvaluateScriptAsync(ReconcileSubmitDateFilterScript);
-                if(!submit.Success||submit.Result==null)throw new Exception("Không kích hoạt được nút Tìm kiếm HIS sau khi chọn 30 Ngày.");
-                var submitInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(submit.Result));
-                if(!Convert.ToBoolean(submitInfo["ok"]))throw new Exception(Convert.ToString(submitInfo["error"]));
-                info.Text="Đang chờ HIS trả dữ liệu cho khoảng 30 ngày...";
-                Dictionary<string,object> freshInfo=null;
-                int beforeCount=Convert.ToInt32(submitInfo["resourceCountBefore"]);
-                bool freshRequestDetected=false;
-                for(int waitAttempt=0;waitAttempt<30;waitAttempt++)
+
+                // CT is now selected. The same proven script has clicked 30 Ngày.
+                // HIS automatically reloads on this action; do not click Search again.
+                int dayResourceBefore=Convert.ToInt32(selectInfo["dayResourceCountBefore"]);
+                var baselineResult=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
+                if(!baselineResult.Success||baselineResult.Result==null)throw new Exception("Không đọc được trạng thái HIS sau khi chọn CT.");
+                var baselineInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(baselineResult.Result));
+                int baselineRows=Convert.ToInt32(baselineInfo["rowCount"]);
+                int baselineResources=Convert.ToInt32(baselineInfo["resourceCount"]);
+                info.Text="Đã chọn CT và bấm 30 Ngày. Đang chờ HIS tự tải lại danh sách...";
+                bool listReloaded=false;
+                int lastRows=baselineRows,quietAfterReload=0,lastResources=baselineResources;
+                for(int waitAttempt=0;waitAttempt<120;waitAttempt++)
                 {
                     cts.Token.ThrowIfCancellationRequested();
                     var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
-                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không xác minh được trạng thái tải dữ liệu HIS.");
-                    freshInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
-                    if(!Convert.ToBoolean(freshInfo["online"]))throw new Exception("HIS đang ngoại tuyến. Đã dừng để tránh dùng dữ liệu cũ.");
-                    if(Convert.ToInt32(freshInfo["resourceCount"])>beforeCount){freshRequestDetected=true;break;}
-                    info.Text="Đang chờ HIS gửi yêu cầu tải 30 ngày... ("+(waitAttempt+1)+"/30)";
+                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được quá trình HIS tải lại sau khi chọn 30 Ngày.");
+                    var state=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
+                    if(!Convert.ToBoolean(state["online"]))throw new Exception("HIS ngoại tuyến. Đã dừng để không dùng dữ liệu cũ.");
+                    int rows=Convert.ToInt32(state["rowCount"]);
+                    int resources=Convert.ToInt32(state["resourceCount"]);
+                    bool loading=Convert.ToBoolean(state["loading"]);
+                    // The known old daily list is around 36-40 rows; 30-day data must
+                    // replace it before the infinite-scroll collector is allowed to run.
+                    if(rows!=baselineRows || resources>baselineResources)listReloaded=true;
+                    if(listReloaded)
+                    {
+                        bool unchanged=rows==lastRows&&resources==lastResources&&!loading;
+                        quietAfterReload=unchanged?quietAfterReload+1:0;
+                        info.Text="HIS đang tải lại dữ liệu 30 ngày: "+rows+" dòng đang hiển thị...";
+                        if(quietAfterReload>=5)break;
+                    }
+                    else
+                    {
+                        info.Text="Đang chờ HIS thay danh sách cũ bằng dữ liệu 30 ngày... ("+(waitAttempt+1)+"/120)";
+                    }
+                    lastRows=rows;lastResources=resources;
                     await Task.Delay(500,cts.Token);
                 }
-                if(!freshRequestDetected)throw new Exception("Sau khi bấm 30 Ngày không phát hiện yêu cầu tải mới. Không dùng bảng cũ để đối soát.");
-                int quietPolls=0,lastResources=-1,lastRows=-1,lastTotal=-2;
-                for(int waitAttempt=0;waitAttempt<40;waitAttempt++)
-                {
-                    cts.Token.ThrowIfCancellationRequested();
-                    var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
-                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được trạng thái hoàn tất tải 30 ngày.");
-                    freshInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
-                    int resources=Convert.ToInt32(freshInfo["resourceCount"]);
-                    int rowCount=Convert.ToInt32(freshInfo["rowCount"]);
-                    int total=freshInfo["total"]==null?-1:Convert.ToInt32(freshInfo["total"]);
-                    bool loading=Convert.ToBoolean(freshInfo["loading"]);
-                    bool unchanged=resources==lastResources&&rowCount==lastRows&&total==lastTotal;
-                    quietPolls=!loading&&unchanged?quietPolls+1:0;
-                    lastResources=resources;lastRows=rowCount;lastTotal=total;
-                    info.Text="HIS đã nhận yêu cầu 30 ngày. Đang chờ bảng tải xong: "+rowCount+" dòng hiển thị...";
-                    if(quietPolls>=4)break;
-                    await Task.Delay(500,cts.Token);
-                }
-                if(quietPolls<4)throw new Exception("HIS chưa ổn định sau khi chọn 30 Ngày. Đã dừng, không đối soát dữ liệu đang tải dở.");
+                if(!listReloaded||quietAfterReload<5)
+                    throw new Exception("HIS chưa xác nhận thay danh sách cũ bằng dữ liệu 30 Ngày. Số dòng trước: "+baselineRows+", hiện tại: "+lastRows+". Đã dừng, chưa thu thập dữ liệu.");
                 info.Text="Đã áp dụng bộ lọc Loại dịch vụ CT và 30 ngày. Đang chuẩn bị cuộn danh sách...";
                 await Task.Delay(500,cts.Token);
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
