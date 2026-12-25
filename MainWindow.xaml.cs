@@ -2241,56 +2241,60 @@ namespace PatientAppointmentManager
 
         private const string ReconcileSelectCtAndDaysScript = @"
 (function () {
- function norm(v){return (v||'').replace(/\\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/đ/g,'d');}
+ function norm(v){return (v||'').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
  function visible(el){if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0;}
- var selectors='.ant-select,[role=combobox],select';
- var roots=[];
- // Find the field by its persistent label, not by the selected value displayed inside it.
- var labels=Array.prototype.slice.call(document.querySelectorAll('label,span,div,p')).filter(function(el){return visible(el)&&norm(el.textContent)==='loai dich vu'&&el.children.length<=2;});
- labels.forEach(function(label){
-  var p=label;
-  for(var depth=0;depth<5&&p&&p!==document.body;depth++,p=p.parentElement){
-   var candidates=Array.prototype.slice.call(p.querySelectorAll(selectors)).filter(visible);
-   candidates.forEach(function(c){var r=c.getBoundingClientRect(),lr=label.getBoundingClientRect();if(r.width>40&&r.height>15&&Math.abs(r.top-lr.top)<65&&r.left>=lr.left-40&&r.left<lr.right+500)roots.push(c);});
+ function info(el){var r=el.getBoundingClientRect();return {tag:el.tagName,cls:String(el.className&&el.className.baseVal!==undefined?el.className.baseVal:el.className||''),role:el.getAttribute('role'),aria:el.getAttribute('aria-label'),title:el.getAttribute('title'),text:(el.innerText||el.textContent||'').trim().slice(0,100),x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height),html:(el.outerHTML||'').slice(0,450)};}
+ // Search by contained visible text, not exact textContent equality.
+ var textNodes=Array.prototype.slice.call(document.querySelectorAll('body *')).filter(function(el){
+  if(!visible(el))return false;
+  var t=norm(el.innerText||el.textContent||'');
+  return t.indexOf('loai dich vu')>=0&&t.length<100;
+ });
+ var leafs=textNodes.filter(function(el){return !Array.prototype.some.call(el.children||[],function(ch){return visible(ch)&&norm(ch.innerText||ch.textContent||'').indexOf('loai dich vu')>=0;});});
+ var chains=leafs.slice(0,8).map(function(el){var a=[],p=el;for(var i=0;i<6&&p&&p!==document.body;i++,p=p.parentElement)a.push(info(p));return a;});
+ var controls=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],[role=combobox],[aria-haspopup],select,input,[tabindex]')).filter(visible).map(info);
+ // If a label exists, open the nearest interactive ancestor/control. Do not click unrelated CT text.
+ var candidates=[];
+ leafs.forEach(function(el){
+  var p=el;
+  for(var i=0;i<6&&p&&p!==document.body;i++,p=p.parentElement){
+   var role=p.getAttribute('role')||'',hasPopup=p.getAttribute('aria-haspopup'),cl=String(p.className||'');
+   if(p.tagName==='SELECT'||role==='combobox'||hasPopup||/select|dropdown|picker/i.test(cl)){
+    if(visible(p))candidates.push(p);
+   }
   }
  });
- roots=roots.filter(function(el,i,arr){return arr.indexOf(el)===i;});
- if(roots.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất bộ lọc Loại dịch vụ theo nhãn cố định.',serviceRoots:roots.length,labels:labels.length});
- var root=roots[0],native=root.tagName==='SELECT'?root:root.querySelector('select');
+ candidates=candidates.filter(function(el,i,arr){return arr.indexOf(el)===i;});
+ if(candidates.length!==1)return JSON.stringify({ok:false,error:'Chưa xác định được control Loại dịch vụ trên giao diện HIS.',labelLeafCount:leafs.length,controlMatches:candidates.length,labelChains:chains,nearbyControls:controls.filter(function(c){return c.y>100&&c.y<650&&c.w>40&&c.h>15;}).slice(0,45)});
+ var root=candidates[0],native=root.tagName==='SELECT'?root:root.querySelector('select');
  function currentValue(){
   if(native){var o=native.options[native.selectedIndex];return norm(o?(o.textContent||o.text||o.value):native.value);}
-  var selected=root.querySelector('.ant-select-selection-item,.ant-select-selection-item-content,[title]');
+  var selected=root.querySelector('.ant-select-selection-item,.ant-select-item-option-selected,[aria-selected=true],[title]');
   return norm(selected?(selected.innerText||selected.textContent||selected.getAttribute('title')):root.innerText||root.textContent);
  }
  var current=currentValue();
- // This branch is reached only on a later verification pass, after this reconciliation has explicitly selected CT.
- if(current==='ct'||current.indexOf('ct ')===0){
-  var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
-  if(days.length!==1)return JSON.stringify({ok:false,error:'Đã chọn CT nhưng không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length,currentValue:current});
-  days[0].click();return JSON.stringify({ok:true,stage:'verified',serviceOk:true,dayClicked:true,currentValue:current});
- }
- (root.querySelector('.ant-select-selector,[role=combobox]')||root).click();
- return JSON.stringify({ok:false,stage:'opened',currentValue:current});
  if(native){
   var opts=Array.prototype.slice.call(native.options||[]),matches=opts.filter(function(o){return norm(o.textContent||o.text)==='ct'||norm(o.value)==='ct';});
   if(matches.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất CT trong select.',ctOptionMatches:matches.length,nativeOptions:opts.map(function(o){return {text:o.text,value:o.value};})});
   native.value=matches[0].value;native.dispatchEvent(new Event('input',{bubbles:true}));native.dispatchEvent(new Event('change',{bubbles:true}));
   return JSON.stringify({ok:false,stage:'verify',currentValue:currentValue()});
  }
- var popupLeaves=Array.prototype.slice.call(document.querySelectorAll('body *')).filter(function(el){
-  if(!visible(el)||norm(el.innerText||el.textContent)!=='ct')return false;
-  return !Array.prototype.some.call(el.children||[],function(ch){return visible(ch)&&norm(ch.innerText||ch.textContent)==='ct';});
+ var popupOpen=root.getAttribute('aria-expanded')==='true'||!!document.querySelector('[role=listbox]:not([aria-hidden=true]),.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+ if(!popupOpen){
+  (root.querySelector('input,.ant-select-selector,[role=combobox]')||root).click();
+  return JSON.stringify({ok:false,stage:'opened',currentValue:current});
+ }
+ var optionLeaves=Array.prototype.slice.call(document.querySelectorAll('body *')).filter(function(el){
+  if(!visible(el)||norm(el.innerText||el.textContent||'')!=='ct')return false;
+  return !Array.prototype.some.call(el.children||[],function(ch){return visible(ch)&&norm(ch.innerText||ch.textContent||'')==='ct';});
  });
- if(!popupLeaves.length){(root.querySelector('.ant-select-selector,[role=combobox]')||root).click();return JSON.stringify({ok:false,stage:'opened',currentValue:current});}
- var rr=root.getBoundingClientRect();
- var nearby=popupLeaves.filter(function(el){var r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.top>=rr.top-10&&r.top<rr.bottom+320&&r.left>=rr.left-120&&r.left<rr.right+240;});
- var options=nearby.map(function(el){var p=el;for(var i=0;i<5&&p&&p!==document.body;i++,p=p.parentElement){if(p.matches&&p.matches('[role=option],button,[role=button],li,.ant-select-item-option,.dropdown-item,.select-option'))return p;}return el;}).filter(function(el,i,arr){return arr.indexOf(el)===i;});
- if(options.length!==1){var debug=popupLeaves.slice(0,20).map(function(el){var r=el.getBoundingClientRect();return {tag:el.tagName,cls:String(el.className||''),text:(el.innerText||el.textContent||'').trim().slice(0,40),x:Math.round(r.x),y:Math.round(r.y)};});return JSON.stringify({ok:false,error:'Popup đã mở nhưng không xác định duy nhất CT gần bộ lọc Loại dịch vụ.',ctOptionMatches:options.length,ctCandidates:debug});}
+ var options=optionLeaves.map(function(el){var p=el;for(var i=0;i<5&&p&&p!==document.body;i++,p=p.parentElement){if(p.matches&&p.matches('[role=option],button,[role=button],li,.ant-select-item-option,[aria-selected]'))return p;}return el;}).filter(function(el,i,arr){return arr.indexOf(el)===i;});
+ if(options.length!==1)return JSON.stringify({ok:false,error:'Popup Loại dịch vụ đang mở nhưng chưa xác định duy nhất mục CT.',ctOptionMatches:options.length,ctCandidates:optionLeaves.slice(0,15).map(info)});
  options[0].click();
  return JSON.stringify({ok:false,stage:'verify',currentValue:currentValue()});
 })()";
 
-        private const string ReconcileVerifyResetScript = @"
+                private const string ReconcileVerifyResetScript = @"
 (function () {
  function norm(v){return (v||'').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
  function visible(el){if(!el)return false;var s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&el.getClientRects().length>0;}
