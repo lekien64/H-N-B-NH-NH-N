@@ -2300,9 +2300,8 @@ namespace PatientAppointmentManager
   var rowCountBefore=beforeRows.length;
   function rowText(r){return (r.innerText||r.textContent||'').replace(/\\s+/g,' ').trim();}
   var fingerprintBefore=beforeRows.slice(0,3).concat(beforeRows.slice(-2)).map(rowText).join(' | ');
-  window.__sohen30ClickAt=performance.now();
-  days[0].click();
-  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,currentValue:current,dayResourceCountBefore:dayResourceCountBefore,rowCountBefore:rowCountBefore,fingerprintBefore:fingerprintBefore,clickAt:window.__sohen30ClickAt});
+  var rect=days[0].getBoundingClientRect();
+  return JSON.stringify({ok:true,serviceOk:true,dayClicked:false,currentValue:current,dayResourceCountBefore:dayResourceCountBefore,rowCountBefore:rowCountBefore,fingerprintBefore:fingerprintBefore,clickX:Math.round(rect.left+rect.width/2),clickY:Math.round(rect.top+rect.height/2)});
  }
  // Ant Design renders its dropdown in a portal, outside the .ant-select root.
  var dropdowns=Array.prototype.slice.call(document.querySelectorAll('.ant-select-dropdown')).filter(function(el){return visible(el)&&!el.classList.contains('ant-select-dropdown-hidden');});
@@ -2514,9 +2513,24 @@ private const string ReconcileFreshDataCheckScript = @"
                     var selectCt=await frame.EvaluateScriptAsync(ReconcileSelectCtAndDaysScript);
                     if(!selectCt.Success||selectCt.Result==null)throw new Exception("Không thực hiện được lựa chọn CT trong HIS.");
                     selectInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(selectCt.Result));
-                    if(selectInfo.ContainsKey("serviceOk")&&Convert.ToBoolean(selectInfo["serviceOk"])&&
-                       selectInfo.ContainsKey("dayClicked")&&Convert.ToBoolean(selectInfo["dayClicked"]))
-                    { serviceVerified=true;break; }
+                    if(selectInfo.ContainsKey("serviceOk")&&Convert.ToBoolean(selectInfo["serviceOk"]))
+                    {
+                        // Use CEF native mouse input, not HTMLElement.click().
+                        // The manual user click starts HIS reload; synthetic DOM click did not.
+                        if(selectInfo.ContainsKey("clickX")&&selectInfo.ContainsKey("clickY"))
+                        {
+                            int clickX=Convert.ToInt32(selectInfo["clickX"]);
+                            int clickY=Convert.ToInt32(selectInfo["clickY"]);
+                            var host=ActiveBrowser.GetBrowser().GetHost();
+                            host.SendMouseMoveEvent(clickX,clickY,false,CefEventFlags.None);
+                            host.SendMouseClickEvent(clickX,clickY,MouseButtonType.Left,false,1,CefEventFlags.None);
+                            await Task.Delay(80,cts.Token);
+                            host.SendMouseClickEvent(clickX,clickY,MouseButtonType.Left,true,1,CefEventFlags.None);
+                            selectInfo["dayClicked"]=true;
+                            serviceVerified=true;
+                            break;
+                        }
+                    }
                     if(!selectInfo.ContainsKey("stage"))break;
                     info.Text=Convert.ToString(selectInfo["stage"])=="opened"?"Đã mở Loại dịch vụ, đang chờ popup...":"Đang xác minh HIS đã chọn CT...";
                     await Task.Delay(500,cts.Token);
