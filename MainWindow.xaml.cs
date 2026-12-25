@@ -2364,7 +2364,7 @@ private const string ReconcileFreshDataCheckScript = @"
                 if(frame==null||!frame.IsValid){ShowAppMessage("Không đọc được trang hiện tại.","Đối soát");return;}
                 IsEnabled=false;
                 dlg.Show();
-                info.Text="Đang thiết lập bộ lọc HIS: kỹ thuật CT, 30 ngày và xóa hai ô tìm kiếm...";
+                info.Text="Đang đặt lại toàn bộ bộ lọc HIS bằng nút X...";
                 var prepare=await frame.EvaluateScriptAsync(ReconcilePrepareHisScript);
                 if(!prepare.Success||prepare.Result==null)
                 {
@@ -2382,7 +2382,7 @@ private const string ReconcileFreshDataCheckScript = @"
                     throw new Exception((prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.")+
                         "\n\nThông tin nút cạnh bộ lọc Tất cả:\n"+diagnostic);
                 }
-                await Task.Delay(350,cts.Token);
+                await Task.Delay(700,cts.Token);
                 var resetCheck=await frame.EvaluateScriptAsync(ReconcileVerifyResetScript);
                 if(!resetCheck.Success||resetCheck.Result==null)throw new Exception("Không kiểm tra được trạng thái ba ô tìm kiếm sau khi bấm X.");
                 var resetInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(resetCheck.Result));
@@ -2391,7 +2391,7 @@ private const string ReconcileFreshDataCheckScript = @"
                         "Số phiếu: "+Convert.ToString(resetInfo["receiptValue"])+"\n"+
                         "Tên bệnh nhân: "+Convert.ToString(resetInfo["nameValue"])+"\n"+
                         "Mã bệnh nhân: "+Convert.ToString(resetInfo["codeValue"]));
-                info.Text="Đang xác minh bộ lọc Loại dịch vụ CT...";
+                info.Text="Đang chọn CT trong Loại dịch vụ sau khi đặt lại toàn bộ bộ lọc...";
                 Dictionary<string,object> selectInfo=null;
                 bool serviceVerified=false;
                 for(int selectAttempt=0;selectAttempt<4;selectAttempt++)
