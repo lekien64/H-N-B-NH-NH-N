@@ -2191,6 +2191,17 @@ namespace PatientAppointmentManager
   function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
   if(navigator.onLine===false)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
   var before=resources();
+  // First try explicit accessible tooltip metadata. If absent, collect diagnostics only.
+  var resetNodes=Array.prototype.slice.call(document.querySelectorAll('[title],[aria-label],[data-original-title],[data-tooltip-content]')).filter(function(el){
+    if(!visible(el))return false;
+    var tip=norm([el.getAttribute('title'),el.getAttribute('aria-label'),el.getAttribute('data-original-title'),el.getAttribute('data-tooltip-content')].join(' '));
+    return tip.indexOf('dat lai tim kiem')>=0;
+  });
+  var reset=[];
+  resetNodes.forEach(function(el){
+    var target=el.closest('button,[role=button],a')||el;
+    if(visible(target)&&reset.indexOf(target)<0)reset.push(target);
+  });
   // Diagnostic-first discovery: inspect every visible interactive control and its icon semantics.
   // Never click a control based only on screen coordinates or ordinal position.
   if(reset.length!==1) {
