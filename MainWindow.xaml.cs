@@ -2316,25 +2316,24 @@ private const string ReconcileSelect30DaysScript = @"
 (function () {
  function norm(v){return String(v||'').replace(/\\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/đ/g,'d');}
  function visible(el){if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0;}
- function cls(el){return String(el.className&&el.className.baseVal!==undefined?el.className.baseVal:el.className||'').toLowerCase();}
  var exact=Array.prototype.slice.call(document.querySelectorAll('*')).filter(function(el){
   if(!visible(el)||norm(el.innerText||el.textContent)!=='30 ngay')return false;
   return !Array.prototype.some.call(el.children||[],function(ch){return visible(ch)&&norm(ch.innerText||ch.textContent)==='30 ngay';});
  });
- var matches=[];
+ var candidates=[];
  exact.forEach(function(el){
-  var group=null,n=el;
-  for(var depth=0;n&&depth<9;depth++,n=n.parentElement){
-   var t=norm(n.innerText||n.textContent);
-   if(t.indexOf('hom nay')>=0&&t.indexOf('hom qua')>=0&&t.indexOf('30 ngay')>=0){group=n;break;}
+  var n=el;
+  for(var depth=0;n&&depth<5;depth++,n=n.parentElement){
+   var cls=String(n.className||'').toLowerCase();
+   var clickable=n.tagName==='BUTTON'||n.tagName==='A'||n.getAttribute('role')==='button'||/button|radio|segment|tab/.test(cls)||typeof n.onclick==='function';
+   if(clickable&&visible(n)){if(candidates.indexOf(n)<0)candidates.push(n);break;}
   }
-  if(group&&matches.every(function(x){return x.group!==group;}))matches.push({group:group,target:el});
  });
- if(matches.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nhóm lựa chọn ngày Hôm nay / Hôm qua / 30 Ngày.',exactTextMatches:exact.length,groupMatches:matches.length,details:matches.slice(0,6).map(function(x){return {groupTag:x.group.tagName,groupClass:cls(x.group),groupText:(x.group.innerText||x.group.textContent||'').trim().slice(0,180),targetTag:x.target.tagName,targetClass:cls(x.target)};})});
- var target=matches[0].target;
+ if(candidates.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất vùng bấm 30 Ngày trước khi chọn CT.',exactTextMatches:exact.length,dayButtonMatches:candidates.length,candidates:candidates.slice(0,8).map(function(el){var r=el.getBoundingClientRect();return {tag:el.tagName,cls:String(el.className||''),text:(el.innerText||el.textContent||'').trim(),x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};}),exact:exact.slice(0,8).map(function(el){return {tag:el.tagName,cls:String(el.className||''),text:(el.innerText||el.textContent||'').trim()};})});
+ var target=candidates[0];
  var before=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
  target.click();
- return JSON.stringify({ok:true,resourceCountBefore:before,clicked:{tag:target.tagName,cls:cls(target),text:(target.innerText||target.textContent||'').trim()}});
+ return JSON.stringify({ok:true,resourceCountBefore:before,clicked:{tag:target.tagName,cls:String(target.className||''),text:(target.innerText||target.textContent||'').trim()}});
 })()";
 
 private const string ReconcileSubmitDateFilterScript = @"
