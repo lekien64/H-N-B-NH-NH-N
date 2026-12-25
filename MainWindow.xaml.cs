@@ -2774,12 +2774,12 @@ private const string ReconcileFreshDataCheckScript = @"
                     // Chỉ mở thông báo rút gọn khi bệnh nhân đang có lịch hẹn còn hiệu lực.
                     // Nếu chưa có lịch hoặc lịch cũ đã trả hẹn, giữ nguyên cửa sổ kết quả
                     // như các phiên bản trước để người dùng tiếp tục thao tác theo quy trình cũ.
-                    var activeAppointment = Database.FindActiveAppointment(
+                    var activeAppointment = duplicate == null ? null : Database.FindActiveAppointment(
                         duplicate.PatientCode, duplicate.ServiceName, _selectedCloudOrganizationId);
 
                     if (activeAppointment != null)
                     {
-                        duplicate.Status = "ĐÃ CÓ LỊCH";
+                        duplicate.Status = activeAppointment.Status == "Hủy tiếp nhận" ? "HỦY TIẾP NHẬN" : "ĐÃ CÓ LỊCH";
                         duplicate.ExistingAppointmentId = activeAppointment.Id;
                         duplicate.ExistingAppointmentDate = activeAppointment.AppointmentDate.ToString("dd/MM/yyyy");
                         duplicate.ExistingShift = activeAppointment.Shift;
