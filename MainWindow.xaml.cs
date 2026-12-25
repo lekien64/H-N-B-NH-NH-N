@@ -2261,9 +2261,17 @@ namespace PatientAppointmentManager
  var expanded=root.getAttribute('aria-expanded')==='true'||!!root.querySelector('[aria-expanded=true]');
  if(dropdowns.length){
   var scope=dropdowns[dropdowns.length-1];
-  var leaves=Array.prototype.slice.call(scope.querySelectorAll('.ant-select-item-option-content,[role=option]')).filter(function(el){return visible(el)&&norm(el.textContent)==='ct';});
-  var options=leaves.map(function(el){return el.closest('.ant-select-item-option')||el.closest('[role=option]')||el;}).filter(function(el,i,arr){return arr.indexOf(el)===i;});
-  if(options.length!==1)return JSON.stringify({ok:false,error:'Popup Loại dịch vụ đã mở nhưng không tìm thấy duy nhất lựa chọn CT.',visibleDropdowns:dropdowns.length,ctOptionMatches:options.length,optionTexts:Array.prototype.slice.call(scope.querySelectorAll('.ant-select-item-option-content,[role=option]')).filter(visible).slice(0,25).map(function(el){return (el.textContent||'').trim();})});
+  // Count real option rows only. The previous selector counted both each option's
+  // content span and its role=option wrapper, producing duplicate CT matches.
+  var options=Array.prototype.slice.call(scope.querySelectorAll('.ant-select-item-option')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='ct';});
+  if(!options.length){
+   options=Array.prototype.slice.call(scope.querySelectorAll('[role=option]')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='ct'&&!el.querySelector('.ant-select-item-option');});
+  }
+  options=options.filter(function(el,i,arr){var r=el.getBoundingClientRect();return arr.findIndex(function(other){var q=other.getBoundingClientRect();return Math.abs(r.top-q.top)<2&&Math.abs(r.left-q.left)<2&&Math.abs(r.width-q.width)<2&&Math.abs(r.height-q.height)<2;})===i;});
+  if(!options.length)return JSON.stringify({ok:false,error:'Popup Loại dịch vụ đã mở nhưng không tìm thấy mục CT.',visibleDropdowns:dropdowns.length,ctOptionMatches:0,optionTexts:Array.prototype.slice.call(scope.querySelectorAll('.ant-select-item-option')).filter(visible).slice(0,25).map(function(el){return (el.innerText||el.textContent||'').trim();})});
+  // The visible HIS menu contains one CT row; if Ant Design exposes duplicate
+  // virtual rows, choose the topmost visible CT row and verify the selected value next pass.
+  options.sort(function(x,y){return x.getBoundingClientRect().top-y.getBoundingClientRect().top;});
   options[0].click();
   return JSON.stringify({ok:false,stage:'verify',currentValue:currentValue()});
  }
