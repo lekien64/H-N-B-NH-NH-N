@@ -2329,13 +2329,16 @@ private const string ReconcileFreshDataCheckScript = @"
         private const string ReconcileScrollScript = @"
 (function () {
  var t=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=t,h=null;
- while(n&&n!==document.body&&n!==document.documentElement){var s=getComputedStyle(n);if(/(auto|scroll)/.test(s.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
+ while(n&&n!==document.body&&n!==document.documentElement){var st=getComputedStyle(n);if(/(auto|scroll)/.test(st.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
  var text=(document.body?document.body.innerText:'').replace(/\s+/g,' ');
  var m=text.match(/All\s+([\d,]+)\s+Rows\s+loaded/i),total=m?parseInt(m[1].replace(/,/g,''),10):null;
  var top,height,full,kind;
  if(h){top=h.scrollTop;height=h.clientHeight;full=h.scrollHeight;kind='element';}
  else{top=window.pageYOffset||document.documentElement.scrollTop||0;height=window.innerHeight||document.documentElement.clientHeight;full=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);kind='window';}
- return JSON.stringify({total:total,top:top,height:height,full:full,kind:kind,atBottom:top+height>=full-8});
+ var rowCount=t?Array.prototype.slice.call(t.querySelectorAll('tr')).filter(function(r){return r.querySelectorAll('td').length>=13&&r.getClientRects().length>0;}).length:0;
+ var loading=Array.prototype.slice.call(document.querySelectorAll('.ant-spin-spinning,[aria-busy=true],[class*=loading],[class*=Loading]')).some(function(el){var cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&el.getClientRects().length>0;});
+ var resourceCount=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
+ return JSON.stringify({total:total,top:top,height:height,full:full,kind:kind,rowCount:rowCount,loading:loading,resourceCount:resourceCount,atBottom:top+height>=full-8});
 })()";
 
         private const string ReconcileAdvanceScript = @"
@@ -2443,8 +2446,8 @@ private const string ReconcileFreshDataCheckScript = @"
 
                 var serializer=new JavaScriptSerializer();
                 var collected=new Dictionary<string,Dictionary<string,object>>(StringComparer.OrdinalIgnoreCase);
-                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;double lastBottomHeight=-1;
-                while(passes<160)
+                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;double lastBottomHeight=-1;int lastBottomRows=-1;int lastBottomResources=-1;
+                while(passes<240)
                 {
                     cts.Token.ThrowIfCancellationRequested();
                     var scan=await frame.EvaluateScriptAsync(HospitalScanScript);
@@ -2463,16 +2466,21 @@ private const string ReconcileFreshDataCheckScript = @"
                     if(!mr.Success||mr.Result==null)throw new Exception("Không xác định được vùng cuộn HIS.");
                     var meta=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(mr.Result));
                     passes++;
-                    info.Text="Đang cuộn và thu thập danh sách HIS: "+collected.Count+" dòng.\nKhông thao tác trên trang HIS trong lúc này.";
+                    int domRows=meta.ContainsKey("rowCount")?Convert.ToInt32(meta["rowCount"]):0;
+                    int resources=meta.ContainsKey("resourceCount")?Convert.ToInt32(meta["resourceCount"]):0;
+                    bool loading=meta.ContainsKey("loading")&&Convert.ToBoolean(meta["loading"]);
+                    info.Text="Đang cuộn và thu thập danh sách HIS: "+collected.Count+" dòng.\\nĐang chờ dữ liệu tải nối tiếp ổn định...";
                     double full=meta.ContainsKey("full")?Convert.ToDouble(meta["full"]):0;
                     bool atBottom=meta.ContainsKey("atBottom")&&Convert.ToBoolean(meta["atBottom"]);
                     if(atBottom)
                     {
-                        if(stableBottomPasses>0&&Math.Abs(full-lastBottomHeight)<=2)stableBottomPasses++;
-                        else stableBottomPasses=1;
-                        lastBottomHeight=full;
-                        if(stableBottomPasses>=2){reachedBottom=true;break;}
-                        await Task.Delay(700,cts.Token);
+                        bool unchanged=stableBottomPasses>0&&Math.Abs(full-lastBottomHeight)<=2&&domRows==lastBottomRows&&resources==lastBottomResources&&!loading;
+                        stableBottomPasses=unchanged?stableBottomPasses+1:(!loading?1:0);
+                        lastBottomHeight=full;lastBottomRows=domRows;lastBottomResources=resources;
+                        // Infinite-scroll HIS can append rows after the viewport first reaches the bottom.
+                        // Require a sustained quiet period with unchanged DOM, height and XHR count.
+                        if(stableBottomPasses>=6){reachedBottom=true;break;}
+                        await Task.Delay(1000,cts.Token);
                         continue;
                     }
                     stableBottomPasses=0;
@@ -2480,10 +2488,10 @@ private const string ReconcileFreshDataCheckScript = @"
                     if(!adv.Success||adv.Result==null)throw new Exception("Không thực hiện được thao tác cuộn HIS.");
                     if(!Convert.ToBoolean(adv.Result))
                     {
-                        await Task.Delay(500,cts.Token);
+                        await Task.Delay(700,cts.Token);
                         continue;
                     }
-                    await Task.Delay(450,cts.Token);
+                    await Task.Delay(650,cts.Token);
                 }
                 if(!reachedBottom)throw new Exception("Đã vượt quá giới hạn cuộn mà chưa xác nhận đến cuối danh sách HIS. Không thực hiện đối soát số lượng.");
                 int? expected=null;int stableTotalPolls=0;int? previousTotal=null;
