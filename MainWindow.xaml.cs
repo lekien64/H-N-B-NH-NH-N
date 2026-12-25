@@ -2350,16 +2350,27 @@ namespace PatientAppointmentManager
                     throw new Exception("Một trong ba ô Số phiếu, Mã bệnh nhân hoặc Tên bệnh nhân chưa trống.");
                 await Task.Delay(1800,cts.Token);
                 info.Text="Đang kiểm tra HIS có tải dữ liệu mới, không dùng bảng cũ...";
-                var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
-                if(!fresh.Success||fresh.Result==null)throw new Exception("Không xác minh được trạng thái tải dữ liệu HIS.");
-                var freshInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
-                if(!Convert.ToBoolean(freshInfo["online"]))throw new Exception("HIS đang ngoại tuyến. Đã dừng để tránh dùng danh sách cũ.");
+                Dictionary<string,object> freshInfo=null;
                 int beforeCount=Convert.ToInt32(prepareInfo["resourceCountBefore"]);
+                object freshTotal=null;
+                // HIS updates its footer asynchronously after the filter request.
+                // Poll instead of checking once while the old table/footer is still on screen.
+                for(int waitAttempt=0;waitAttempt<20;waitAttempt++)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
+                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không xác minh được trạng thái tải dữ liệu HIS.");
+                    freshInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
+                    if(!Convert.ToBoolean(freshInfo["online"]))throw new Exception("HIS đang ngoại tuyến. Đã dừng để tránh dùng danh sách cũ.");
+                    int after=Convert.ToInt32(freshInfo["resourceCount"]);
+                    if(after>beforeCount&&freshInfo.TryGetValue("total",out freshTotal)&&freshTotal!=null)break;
+                    info.Text="Đang chờ HIS tải xong danh sách mới... ("+(waitAttempt+1)+"/20)";
+                    await Task.Delay(750,cts.Token);
+                }
                 int afterCount=Convert.ToInt32(freshInfo["resourceCount"]);
                 if(afterCount<=beforeCount)throw new Exception("Không phát hiện yêu cầu tải dữ liệu HIS mới sau khi đặt bộ lọc. Có thể HIS đang mất mạng hoặc vẫn hiển thị dữ liệu cũ. Không tiếp tục đối soát.");
                 info.Text="Đã phát hiện HIS tải dữ liệu mới. Đang kiểm tra tổng số dòng...";
-                object freshTotal;
-                if(!freshInfo.TryGetValue("total",out freshTotal)||freshTotal==null)throw new Exception("HIS chưa hiển thị tổng số dòng mới. Không thể xác minh dữ liệu vừa tải.");
+                if(freshTotal==null)throw new Exception("HIS chưa hiển thị tổng số dòng mới sau khi chờ tải. Không thể xác minh dữ liệu vừa tải.");
                 await Task.Delay(500,cts.Token);
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
                 var reset=await frame.EvaluateScriptAsync(ReconcileResetScrollScript);
