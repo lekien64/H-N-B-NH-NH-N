@@ -2256,26 +2256,44 @@ namespace PatientAppointmentManager
   }
   if(serviceRoots.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất danh sách Loại dịch vụ.',serviceButtonMatches:serviceRoots.length});
   var serviceRoot=serviceRoots[0];
-  var serviceTarget=serviceRoot.querySelector('.ant-select-selector')||serviceRoot;
-  serviceTarget.click();
-  var dropdowns=Array.prototype.slice.call(document.querySelectorAll('.ant-select-dropdown')).filter(visible).filter(function(el){return !el.classList.contains('ant-select-dropdown-hidden');});
-  var optionScope=dropdowns.length?dropdowns[dropdowns.length-1]:document;
-  var optionNodes=Array.prototype.slice.call(optionScope.querySelectorAll('[role=option],.ant-select-item-option'));
-  var ctOptions=optionNodes.filter(function(el){
-    return visible(el)&&norm(el.innerText||el.textContent)==='ct'&&
-      (!el.classList||!el.classList.contains('ant-select-item-option-disabled'));
-  });
-  // Prefer the actual Ant option container, not its nested text span.
-  ctOptions=ctOptions.map(function(el){return el.closest('.ant-select-item-option')||el.closest('[role=option]')||el;})
-    .filter(function(el,i,arr){return arr.indexOf(el)===i;});
-  if(ctOptions.length!==1){
-    var optionDebug=optionNodes.filter(visible).slice(0,30).map(function(el){return {tag:el.tagName,cls:String(el.className||''),role:el.getAttribute('role'),text:(el.innerText||el.textContent||'').trim().slice(0,100)};});
-    return JSON.stringify({ok:false,error:'Đã mở Loại dịch vụ nhưng chưa xác định duy nhất mục CT trong danh sách đang mở.',ctOptionMatches:ctOptions.length,visibleDropdowns:dropdowns.length,options:optionDebug});
+  // Native HTML select controls expose their options directly and do not create an HTML dropdown.
+  var nativeSelect=serviceRoot.tagName==='SELECT'?serviceRoot:serviceRoot.querySelector('select');
+  if(nativeSelect){
+    var nativeOptions=Array.prototype.slice.call(nativeSelect.options||[]);
+    var nativeCt=nativeOptions.filter(function(o){return norm(o.textContent||o.text)==='ct'||norm(o.value)==='ct';});
+    if(nativeCt.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất lựa chọn CT trong danh sách Loại dịch vụ dạng select.',ctOptionMatches:nativeCt.length,nativeOptions:nativeOptions.map(function(o){return {text:o.text,value:o.value};})});
+    nativeSelect.value=nativeCt[0].value;
+    nativeSelect.dispatchEvent(new Event('input',{bubbles:true}));
+    nativeSelect.dispatchEvent(new Event('change',{bubbles:true}));
+  } else {
+    var serviceRect=serviceRoot.getBoundingClientRect();
+    var serviceTarget=serviceRoot.querySelector('.ant-select-selector,[role=combobox]')||serviceRoot;
+    serviceTarget.click();
+    // This HIS build uses a custom popup, not necessarily an Ant Design dropdown.
+    var ctLeaves=Array.prototype.slice.call(document.querySelectorAll('body *')).filter(function(el){
+      if(!visible(el)||norm(el.innerText||el.textContent)!=='ct')return false;
+      return !Array.prototype.some.call(el.children||[],function(ch){return visible(ch)&&norm(ch.innerText||ch.textContent)==='ct';});
+    });
+    var nearby=ctLeaves.filter(function(el){
+      var r=el.getBoundingClientRect();
+      return r.width>0&&r.height>0&&r.top>=serviceRect.top-20&&r.top<serviceRect.bottom+260&&r.left>serviceRect.left-100&&r.left<serviceRect.right+180;
+    });
+    var ctOptions=nearby.map(function(el){
+      var p=el;
+      for(var i=0;i<4&&p&&p!==document.body;i++,p=p.parentElement){
+        if(p.matches&&p.matches('[role=option],button,[role=button],li,.ant-select-item-option,.dropdown-item,.select-option'))return p;
+      }
+      return el;
+    }).filter(function(el,i,arr){return arr.indexOf(el)===i;});
+    if(ctOptions.length!==1){
+      var debug=ctLeaves.slice(0,20).map(function(el){var r=el.getBoundingClientRect();return {tag:el.tagName,cls:String(el.className||''),role:el.getAttribute('role'),text:(el.innerText||el.textContent||'').trim().slice(0,50),x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};});
+      return JSON.stringify({ok:false,error:'Đã mở Loại dịch vụ nhưng chưa xác định duy nhất mục CT trong popup tùy biến.',ctOptionMatches:ctOptions.length,visibleDropdowns:document.querySelectorAll('.ant-select-dropdown').length,ctCandidates:debug,serviceRect:{x:serviceRect.x,y:serviceRect.y,w:serviceRect.width,h:serviceRect.height}});
+    }
+    ctOptions[0].click();
   }
-  ctOptions[0].click();
-  var selected=serviceRoot.querySelector('.ant-select-selection-item,.ant-select-selection-item-content,[title]');
-  var selectedText=norm(selected?(selected.innerText||selected.textContent||selected.getAttribute('title')):serviceRoot.innerText||serviceRoot.textContent);
-  if(selectedText.indexOf('ct')!==0)return JSON.stringify({ok:false,error:'Đã bấm CT nhưng HIS chưa xác nhận CT là loại dịch vụ đang chọn.',selectedValue:selectedText});
+  var selected=serviceRoot.querySelector('.ant-select-selection-item,.ant-select-selection-item-content,[title]')||nativeSelect;
+  var selectedText=norm(selected?(selected.innerText||selected.textContent||selected.getAttribute('title')||selected.value):serviceRoot.innerText||serviceRoot.textContent);
+  if(selectedText.indexOf('ct')!==0)return JSON.stringify({ok:false,error:'Đã chọn CT nhưng HIS chưa xác nhận CT là loại dịch vụ đang chọn.',selectedValue:selectedText});
   var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
   if(days.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length});
   days[0].click();
