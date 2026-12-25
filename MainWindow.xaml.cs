@@ -2255,13 +2255,18 @@ namespace PatientAppointmentManager
     serviceRoots=serviceRoots.filter(function(el,i,arr){return arr.indexOf(el)===i;});
   }
   if(serviceRoots.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất danh sách Loại dịch vụ.',serviceButtonMatches:serviceRoots.length});
-  var serviceTarget=serviceRoots[0].querySelector('.ant-select-selector')||serviceRoots[0];
+  var serviceRoot=serviceRoots[0];
+  var serviceTarget=serviceRoot.querySelector('.ant-select-selector')||serviceRoot;
   serviceTarget.click();
-  var ctOptions=Array.prototype.slice.call(document.querySelectorAll('[role=option],li,button,div,span')).filter(function(el){
-    return visible(el)&&norm(el.innerText||el.textContent)==='ct'&&el.children.length===0;
+  var optionNodes=Array.prototype.slice.call(document.querySelectorAll('[role=option],.ant-select-item-option,.ant-select-item-option-content,li')).filter(function(el){
+    return visible(el)&&norm(el.innerText||el.textContent)==='ct';
   });
+  var ctOptions=optionNodes.map(function(el){return el.closest('.ant-select-item-option')||el.closest('[role=option]')||el;}).filter(function(el,i,arr){return arr.indexOf(el)===i;});
   if(ctOptions.length!==1)return JSON.stringify({ok:false,error:'Đã mở Loại dịch vụ nhưng không xác định duy nhất mục CT.',ctOptionMatches:ctOptions.length});
   ctOptions[0].click();
+  var selected=serviceRoot.querySelector('.ant-select-selection-item,.ant-select-selection-item-content');
+  var selectedText=norm(selected?(selected.innerText||selected.textContent):serviceRoot.innerText||serviceRoot.textContent);
+  if(selectedText!=='ct')return JSON.stringify({ok:false,error:'Đã bấm CT nhưng HIS chưa xác nhận CT là loại dịch vụ đang chọn.',selectedValue:selectedText});
   var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
   if(days.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length});
   days[0].click();
@@ -2352,25 +2357,21 @@ namespace PatientAppointmentManager
                 info.Text="Đang kiểm tra HIS có tải dữ liệu mới, không dùng bảng cũ...";
                 Dictionary<string,object> freshInfo=null;
                 int beforeCount=Convert.ToInt32(prepareInfo["resourceCountBefore"]);
-                object freshTotal=null;
-                // HIS updates its footer asynchronously after the filter request.
-                // Poll instead of checking once while the old table/footer is still on screen.
+                // Confirm the filter generated a fresh HIS request. The authoritative footer appears after scrolling.
+                bool freshRequestDetected=false;
                 for(int waitAttempt=0;waitAttempt<20;waitAttempt++)
                 {
                     cts.Token.ThrowIfCancellationRequested();
                     var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
                     if(!fresh.Success||fresh.Result==null)throw new Exception("Không xác minh được trạng thái tải dữ liệu HIS.");
                     freshInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
-                    if(!Convert.ToBoolean(freshInfo["online"]))throw new Exception("HIS đang ngoại tuyến. Đã dừng để tránh dùng danh sách cũ.");
-                    int after=Convert.ToInt32(freshInfo["resourceCount"]);
-                    if(after>beforeCount&&freshInfo.TryGetValue("total",out freshTotal)&&freshTotal!=null)break;
-                    info.Text="Đang chờ HIS tải xong danh sách mới... ("+(waitAttempt+1)+"/20)";
+                    if(!Convert.ToBoolean(freshInfo["online"]))throw new Exception("HIS đang ngoại tuyến. Đã dừng để tránh dùng dữ liệu cũ.");
+                    if(Convert.ToInt32(freshInfo["resourceCount"])>beforeCount){freshRequestDetected=true;break;}
+                    info.Text="Đang chờ HIS gửi yêu cầu tải danh sách mới... ("+(waitAttempt+1)+"/20)";
                     await Task.Delay(750,cts.Token);
                 }
-                int afterCount=Convert.ToInt32(freshInfo["resourceCount"]);
-                if(afterCount<=beforeCount)throw new Exception("Không phát hiện yêu cầu tải dữ liệu HIS mới sau khi đặt bộ lọc. Có thể HIS đang mất mạng hoặc vẫn hiển thị dữ liệu cũ. Không tiếp tục đối soát.");
-                info.Text="Đã phát hiện HIS tải dữ liệu mới. Đang kiểm tra tổng số dòng...";
-                if(freshTotal==null)throw new Exception("HIS chưa hiển thị tổng số dòng mới sau khi chờ tải. Không thể xác minh dữ liệu vừa tải.");
+                if(!freshRequestDetected)throw new Exception("Không phát hiện yêu cầu tải dữ liệu HIS mới sau khi đặt bộ lọc. Không tiếp tục đối soát.");
+                info.Text="Đã áp dụng bộ lọc Loại dịch vụ CT và 30 ngày. Đang chuẩn bị cuộn danh sách...";
                 await Task.Delay(500,cts.Token);
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
                 var reset=await frame.EvaluateScriptAsync(ReconcileResetScrollScript);
@@ -2379,7 +2380,7 @@ namespace PatientAppointmentManager
 
                 var serializer=new JavaScriptSerializer();
                 var collected=new Dictionary<string,Dictionary<string,object>>(StringComparer.OrdinalIgnoreCase);
-                int? expected=null;bool reachedBottom=false;int passes=0;
+                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;double lastBottomHeight=-1;
                 while(passes<160)
                 {
                     cts.Token.ThrowIfCancellationRequested();
@@ -2398,19 +2399,50 @@ namespace PatientAppointmentManager
                     var mr=await frame.EvaluateScriptAsync(ReconcileScrollScript);
                     if(!mr.Success||mr.Result==null)throw new Exception("Không xác định được vùng cuộn HIS.");
                     var meta=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(mr.Result));
-                    object tv;if(meta.TryGetValue("total",out tv)&&tv!=null){int n;if(int.TryParse(Convert.ToString(tv),out n)&&n>=0)expected=n;}
                     passes++;
-                    info.Text=expected.HasValue?"Đang lấy danh sách: "+collected.Count+" / "+expected.Value+" dòng.\nKhông thao tác trên trang HIS trong lúc này.":"Đang lấy danh sách: "+collected.Count+" dòng.\nKhông thao tác trên trang HIS trong lúc này.";
-                    if(expected.HasValue&&expected.Value>0){bar.IsIndeterminate=false;bar.Maximum=expected.Value;bar.Value=Math.Min(collected.Count,expected.Value);}
-                    int visible=rows==null?0:rows.Count;
-                    double full=meta.ContainsKey("full")?Convert.ToDouble(meta["full"]):0,height=meta.ContainsKey("height")?Convert.ToDouble(meta["height"]):0;
-                    bool scroll=collected.Count>20||(expected.HasValue&&expected.Value>visible)||full>height+12;
-                    if(!scroll){reachedBottom=true;break;}
-                    if(meta.ContainsKey("atBottom")&&Convert.ToBoolean(meta["atBottom"])){reachedBottom=true;break;}
+                    info.Text="Đang cuộn và thu thập danh sách HIS: "+collected.Count+" dòng.\nKhông thao tác trên trang HIS trong lúc này.";
+                    double full=meta.ContainsKey("full")?Convert.ToDouble(meta["full"]):0;
+                    bool atBottom=meta.ContainsKey("atBottom")&&Convert.ToBoolean(meta["atBottom"]);
+                    if(atBottom)
+                    {
+                        if(stableBottomPasses>0&&Math.Abs(full-lastBottomHeight)<=2)stableBottomPasses++;
+                        else stableBottomPasses=1;
+                        lastBottomHeight=full;
+                        if(stableBottomPasses>=2){reachedBottom=true;break;}
+                        await Task.Delay(700,cts.Token);
+                        continue;
+                    }
+                    stableBottomPasses=0;
                     var adv=await frame.EvaluateScriptAsync(ReconcileAdvanceScript);
-                    if(!adv.Success||adv.Result==null||!Convert.ToBoolean(adv.Result)){reachedBottom=true;break;}
+                    if(!adv.Success||adv.Result==null)throw new Exception("Không thực hiện được thao tác cuộn HIS.");
+                    if(!Convert.ToBoolean(adv.Result))
+                    {
+                        await Task.Delay(500,cts.Token);
+                        continue;
+                    }
                     await Task.Delay(450,cts.Token);
                 }
+                if(!reachedBottom)throw new Exception("Đã vượt quá giới hạn cuộn mà chưa xác nhận đến cuối danh sách HIS. Không thực hiện đối soát số lượng.");
+                int? expected=null;int stableTotalPolls=0;int? previousTotal=null;
+                for(int waitAttempt=0;waitAttempt<30;waitAttempt++)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var footer=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
+                    if(!footer.Success||footer.Result==null)throw new Exception("Không đọc được thông báo tổng số ca sau khi cuộn hết HIS.");
+                    var footerInfo=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(footer.Result));
+                    if(!Convert.ToBoolean(footerInfo["online"]))throw new Exception("HIS mất kết nối trong khi cuộn danh sách.");
+                    object totalValue;int parsed;
+                    if(footerInfo.TryGetValue("total",out totalValue)&&totalValue!=null&&int.TryParse(Convert.ToString(totalValue),out parsed)&&parsed>=0)
+                    {
+                        if(previousTotal.HasValue&&previousTotal.Value==parsed)stableTotalPolls++;
+                        else stableTotalPolls=1;
+                        previousTotal=parsed;
+                        if(stableTotalPolls>=2){expected=parsed;break;}
+                    }
+                    info.Text="Đã cuộn hết danh sách. Đang chờ HIS hiển thị tổng số ca... ("+(waitAttempt+1)+"/30)";
+                    await Task.Delay(700,cts.Token);
+                }
+                if(!expected.HasValue)throw new Exception("Đã cuộn hết danh sách nhưng HIS chưa hiển thị tổng số ca ổn định. Không thể xác minh số lượng.");
                 cts.Token.ThrowIfCancellationRequested();
                 var results=new List<HospitalScanRow>();int number=0;
                 foreach(var d in collected.Values)
