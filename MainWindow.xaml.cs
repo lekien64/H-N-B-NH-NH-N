@@ -2223,6 +2223,7 @@ namespace PatientAppointmentManager
     return JSON.stringify({ok:false,error:'Đã nhận diện biểu tượng nhưng chúng không tạo thành một dãy thao tác cùng hàng đúng thứ tự. Chưa bấm nút nào.',sameRow:sameRow,ordered:ordered,gaps:gaps});
   var reset=resetInfo.el;
   reset.click();
+  // The HIS form is React-controlled; let its state update before verifying values in C#.
   function labelOf(el) {
     var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];
     var p=el.parentElement;for(var i=0;p&&i<3;i++,p=p.parentElement)a.push(p.innerText);
@@ -2233,9 +2234,8 @@ namespace PatientAppointmentManager
   var names=inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));});
   var codes=inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));});
   if(receipt.length!==1||names.length!==1||codes.length!==1)
-    return JSON.stringify({ok:false,error:'Đã bấm X nhưng không xác định đủ ba ô Số phiếu, Mã bệnh nhân và Tên bệnh nhân.',receiptMatches:receipt.length,nameMatches:names.length,codeMatches:codes.length});
-  if(receipt[0].value||names[0].value||codes[0].value)
-    return JSON.stringify({ok:false,error:'Nút X chưa xóa hết ba ô tìm kiếm.',receiptEmpty:!receipt[0].value,nameEmpty:!names[0].value,codeEmpty:!codes[0].value});
+    return JSON.stringify({ok:false,error:'Không xác định đủ ba ô tìm kiếm sau khi bấm X.',receiptMatches:receipt.length,nameMatches:names.length,codeMatches:codes.length});
+  // Do not fail on the immediate value: Ant/React may update controlled inputs on the next render.
   // Locate the service-type selector by visible placeholder/label, independent of layout wrappers.
   var serviceRoots=Array.prototype.slice.call(document.querySelectorAll('.ant-select,[role=combobox],select')).filter(function(el){
     if(!visible(el))return false;
@@ -2258,22 +2258,45 @@ namespace PatientAppointmentManager
   var serviceRoot=serviceRoots[0];
   var serviceTarget=serviceRoot.querySelector('.ant-select-selector')||serviceRoot;
   serviceTarget.click();
-  var optionNodes=Array.prototype.slice.call(document.querySelectorAll('[role=option],.ant-select-item-option,.ant-select-item-option-content,li')).filter(function(el){
-    return visible(el)&&norm(el.innerText||el.textContent)==='ct';
+  var dropdowns=Array.prototype.slice.call(document.querySelectorAll('.ant-select-dropdown')).filter(visible).filter(function(el){return !el.classList.contains('ant-select-dropdown-hidden');});
+  var optionScope=dropdowns.length?dropdowns[dropdowns.length-1]:document;
+  var optionNodes=Array.prototype.slice.call(optionScope.querySelectorAll('[role=option],.ant-select-item-option'));
+  var ctOptions=optionNodes.filter(function(el){
+    return visible(el)&&norm(el.innerText||el.textContent)==='ct'&&
+      (!el.classList||!el.classList.contains('ant-select-item-option-disabled'));
   });
-  var ctOptions=optionNodes.map(function(el){return el.closest('.ant-select-item-option')||el.closest('[role=option]')||el;}).filter(function(el,i,arr){return arr.indexOf(el)===i;});
-  if(ctOptions.length!==1)return JSON.stringify({ok:false,error:'Đã mở Loại dịch vụ nhưng không xác định duy nhất mục CT.',ctOptionMatches:ctOptions.length});
+  // Prefer the actual Ant option container, not its nested text span.
+  ctOptions=ctOptions.map(function(el){return el.closest('.ant-select-item-option')||el.closest('[role=option]')||el;})
+    .filter(function(el,i,arr){return arr.indexOf(el)===i;});
+  if(ctOptions.length!==1){
+    var optionDebug=optionNodes.filter(visible).slice(0,30).map(function(el){return {tag:el.tagName,cls:String(el.className||''),role:el.getAttribute('role'),text:(el.innerText||el.textContent||'').trim().slice(0,100)};});
+    return JSON.stringify({ok:false,error:'Đã mở Loại dịch vụ nhưng chưa xác định duy nhất mục CT trong danh sách đang mở.',ctOptionMatches:ctOptions.length,visibleDropdowns:dropdowns.length,options:optionDebug});
+  }
   ctOptions[0].click();
-  var selected=serviceRoot.querySelector('.ant-select-selection-item,.ant-select-selection-item-content');
-  var selectedText=norm(selected?(selected.innerText||selected.textContent):serviceRoot.innerText||serviceRoot.textContent);
-  if(selectedText!=='ct')return JSON.stringify({ok:false,error:'Đã bấm CT nhưng HIS chưa xác nhận CT là loại dịch vụ đang chọn.',selectedValue:selectedText});
+  var selected=serviceRoot.querySelector('.ant-select-selection-item,.ant-select-selection-item-content,[title]');
+  var selectedText=norm(selected?(selected.innerText||selected.textContent||selected.getAttribute('title')):serviceRoot.innerText||serviceRoot.textContent);
+  if(selectedText.indexOf('ct')!==0)return JSON.stringify({ok:false,error:'Đã bấm CT nhưng HIS chưa xác nhận CT là loại dịch vụ đang chọn.',selectedValue:selectedText});
   var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
   if(days.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length});
   days[0].click();
   return JSON.stringify({ok:true,resetClicked:true,serviceOk:true,dayClicked:true,receiptEmpty:true,nameEmpty:true,codeEmpty:true,resourceCountBefore:before});
 })()";
 
-        private const string ReconcileFreshDataCheckScript = @"
+                private const string ReconcileVerifyResetScript = @"
+(function () {
+ function norm(v){return (v||'').replace(/\\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/đ/g,'d');}
+ function visible(el){if(!el)return false;var s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&el.getClientRects().length>0;}
+ function labelOf(el){var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];var p=el.parentElement;for(var i=0;p&&i<3;i++,p=p.parentElement)a.push(p.innerText);return norm(a.join(' '));}
+ var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
+ var receipt=inputs.filter(function(el){return /so phieu/.test(labelOf(el));});
+ var names=inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));});
+ var codes=inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));});
+ return JSON.stringify({receiptMatches:receipt.length,nameMatches:names.length,codeMatches:codes.length,
+  receiptValue:receipt.length?receipt[0].value:null,nameValue:names.length?names[0].value:null,codeValue:codes.length?codes[0].value:null,
+  receiptEmpty:receipt.length===1&&!receipt[0].value,nameEmpty:names.length===1&&!names[0].value,codeEmpty:codes.length===1&&!codes[0].value});
+})()";
+
+private const string ReconcileFreshDataCheckScript = @"
 (function () {
   var count=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
   var online=navigator.onLine!==false;
@@ -2351,8 +2374,15 @@ namespace PatientAppointmentManager
                     throw new Exception((prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.")+
                         "\n\nThông tin nút cạnh bộ lọc Tất cả:\n"+diagnostic);
                 }
-                if(!Convert.ToBoolean(prepareInfo["receiptEmpty"])||!Convert.ToBoolean(prepareInfo["nameEmpty"])||!Convert.ToBoolean(prepareInfo["codeEmpty"]))
-                    throw new Exception("Một trong ba ô Số phiếu, Mã bệnh nhân hoặc Tên bệnh nhân chưa trống.");
+                await Task.Delay(350,cts.Token);
+                var resetCheck=await frame.EvaluateScriptAsync(ReconcileVerifyResetScript);
+                if(!resetCheck.Success||resetCheck.Result==null)throw new Exception("Không kiểm tra được trạng thái ba ô tìm kiếm sau khi bấm X.");
+                var resetInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(resetCheck.Result));
+                if(!Convert.ToBoolean(resetInfo["receiptEmpty"])||!Convert.ToBoolean(resetInfo["nameEmpty"])||!Convert.ToBoolean(resetInfo["codeEmpty"]))
+                    throw new Exception("Nút X chưa xóa hết ba ô tìm kiếm sau khi chờ HIS cập nhật.\n"+
+                        "Số phiếu: "+Convert.ToString(resetInfo["receiptValue"])+"\n"+
+                        "Tên bệnh nhân: "+Convert.ToString(resetInfo["nameValue"])+"\n"+
+                        "Mã bệnh nhân: "+Convert.ToString(resetInfo["codeValue"]));
                 await Task.Delay(1800,cts.Token);
                 info.Text="Đang kiểm tra HIS có tải dữ liệu mới, không dùng bảng cũ...";
                 Dictionary<string,object> freshInfo=null;
