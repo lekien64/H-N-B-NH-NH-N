@@ -2236,29 +2236,7 @@ namespace PatientAppointmentManager
   if(receipt.length!==1||names.length!==1||codes.length!==1)
     return JSON.stringify({ok:false,error:'Không xác định đủ ba ô tìm kiếm sau khi bấm X.',receiptMatches:receipt.length,nameMatches:names.length,codeMatches:codes.length});
   // Do not fail on the immediate value: Ant/React may update controlled inputs on the next render.
-  // Locate the service-type selector by visible placeholder/label, independent of layout wrappers.
-  var serviceRoots=Array.prototype.slice.call(document.querySelectorAll('.ant-select,[role=combobox],select')).filter(function(el){
-    if(!visible(el))return false;
-    var t=norm((el.innerText||el.textContent||'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.getAttribute('placeholder')||''));
-    return t.indexOf('loai dich vu')>=0;
-  });
-  if(serviceRoots.length===0){
-    var labels=Array.prototype.slice.call(document.querySelectorAll('label,span,div')).filter(function(el){
-      return visible(el)&&norm(el.textContent)==='loai dich vu'&&el.children.length<=2;
-    });
-    labels.forEach(function(label){
-      var p=label;for(var i=0;i<4&&p;i++,p=p.parentElement){
-        var candidate=p.querySelector('.ant-select,[role=combobox],select');
-        if(candidate&&visible(candidate))serviceRoots.push(candidate);
-      }
-    });
-    serviceRoots=serviceRoots.filter(function(el,i,arr){return arr.indexOf(el)===i;});
-  }
-  if(serviceRoots.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất danh sách Loại dịch vụ.',serviceButtonMatches:serviceRoots.length});
-  var serviceRoot=serviceRoots[0];
-  var serviceTarget=serviceRoot.querySelector('.ant-select-selector,[role=combobox]')||serviceRoot;
-  serviceTarget.click();
-  return JSON.stringify({ok:true,resetClicked:true,serviceOpened:true,receiptEmpty:true,nameEmpty:true,codeEmpty:true,resourceCountBefore:before});
+  return JSON.stringify({ok:true,resetClicked:true,resourceCountBefore:before});
 })()";
 
         private const string ReconcileSelectCtAndDaysScript = @"
@@ -2285,11 +2263,9 @@ namespace PatientAppointmentManager
   return norm(selected?(selected.innerText||selected.textContent||selected.getAttribute('title')):root.innerText||root.textContent);
  }
  var current=currentValue();
- if(current==='ct'||current.indexOf('ct ')===0){
-  var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
-  if(days.length!==1)return JSON.stringify({ok:false,error:'Loại dịch vụ đã là CT nhưng không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length,currentValue:current});
-  days[0].click();return JSON.stringify({ok:true,stage:'verified',serviceOk:true,dayClicked:true,currentValue:current});
- }
+ // X resets every HIS filter. Always open the now-reset service selector and explicitly choose CT.
+ (root.querySelector('.ant-select-selector,[role=combobox]')||root).click();
+ return JSON.stringify({ok:false,stage:'opened',currentValue:current});
  if(native){
   var opts=Array.prototype.slice.call(native.options||[]),matches=opts.filter(function(o){return norm(o.textContent||o.text)==='ct'||norm(o.value)==='ct';});
   if(matches.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất CT trong select.',ctOptionMatches:matches.length,nativeOptions:opts.map(function(o){return {text:o.text,value:o.value};})});
