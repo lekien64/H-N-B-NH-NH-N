@@ -2227,10 +2227,13 @@ namespace PatientAppointmentManager
       };
     });
     var semantic=details.filter(function(x){
-      var t=norm([x.text,x.title,x.aria,x.cls,JSON.stringify(x.attrs)].join(' '));
-      return /reset|clear|refresh|search|tim kiem|dat lai|xoa|close|cancel/.test(t);
+      var t=norm([x.text,x.title,x.aria,x.cls,JSON.stringify(x.attrs),x.svgClass].join(' '));
+      return /reset|clear|refresh|search|tim kiem|dat lai|xoa|close|cancel/.test(t) || !!x.svgPaths.length;
+    }).map(function(x){
+      return {index:x.index,tag:x.tag,text:x.text,title:x.title,aria:x.aria,cls:x.cls,attrs:x.attrs,
+        svgClass:x.svgClass,svgPaths:x.svgPaths.slice(0,2),parentTag:x.parentTag,parentClass:x.parentClass,rect:x.rect};
     });
-    return JSON.stringify({ok:false,error:'Không có định danh ngữ nghĩa duy nhất cho nút Đặt lại tìm kiếm. Chế độ chẩn đoán đã ghi nhận các nút đang hiển thị; chưa bấm nút nào.',resetMatches:reset.length,tooltipNodes:resetNodes.length,visibleControlCount:details.length,semanticCandidates:semantic,controls:details});
+    return JSON.stringify({ok:false,error:'Không có định danh ngữ nghĩa duy nhất cho nút Đặt lại tìm kiếm. Đã liệt kê các nút có biểu tượng/thuộc tính liên quan; chưa bấm nút nào.',resetMatches:reset.length,tooltipNodes:resetNodes.length,visibleControlCount:details.length,candidates:semantic});
   }
   reset[0].click();
   function labelOf(el) {
