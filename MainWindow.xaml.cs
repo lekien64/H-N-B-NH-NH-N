@@ -2265,7 +2265,12 @@ namespace PatientAppointmentManager
   // Install temporary fetch/XHR instrumentation before the preset click.
   // The HIS uses lazy loading, so the first page may contain only today's rows.
   // Network completion, not old dates in the first viewport, gates the initial scroll.
-  var net={started:0,finished:0,failed:0,pending:0,lastUrl:'',lastStatus:0};
+  // Keep the same object for the lifetime of the page. The fetch/XHR wrappers
+  // close over this object on the first run; replacing it on later reconciliations
+  // would leave the wrappers updating an obsolete object and the new counters at 0.
+  var net=window.__sohen30Net;
+  if(!net)net={started:0,finished:0,failed:0,pending:0,lastUrl:'',lastStatus:0};
+  net.started=0;net.finished=0;net.failed=0;net.pending=0;net.lastUrl='';net.lastStatus=0;
   window.__sohen30Net=net;
   if(!window.__sohen30FetchWrapped&&typeof window.fetch==='function'){
    var originalFetch=window.fetch;
