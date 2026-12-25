@@ -2685,9 +2685,15 @@ private const string ReconcileFreshDataCheckScript = @"
                 if(results.Count==0){ShowAppMessage("Không thu thập được dòng chỉ định hợp lệ.","Đối soát");return;}
                 string verify=expected.HasValue?(results.Count==expected.Value?"Đã khớp số lượng HIS báo: "+expected.Value:"CHƯA ĐỦ: HIS báo "+expected.Value+" dòng, thu thập được "+results.Count+" dòng."):"HIS không hiển thị tổng số dòng để xác minh. Chưa thể khẳng định đã đủ.";
                 if(passes>=160&&!reachedBottom)verify+=" Đã chạm giới hạn lượt cuộn, cần kiểm tra lại.";
-                ShowHospitalScanResults(results,true,"Đối soát thu thập "+results.Count+" dòng. "+verify);
-                if((expected.HasValue&&results.Count!=expected.Value)||!expected.HasValue||(passes>=160&&!reachedBottom))
-                    ShowAppMessage(verify,"Kết quả đối soát",MessageBoxButton.OK,MessageBoxImage.Warning);
+                bool snapshotVerified = expected.HasValue && results.Count == expected.Value
+                    && reachedBottom && !(passes >= 160 && !reachedBottom);
+                if (snapshotVerified)
+                    ShowHospitalReconcileResults(results, "Đã xác minh đủ " + results.Count + " dòng theo tổng số HIS báo. Có thể đối soát với toàn bộ lịch hẹn trên máy chủ.");
+                else
+                {
+                    ShowHospitalScanResults(results,true,"CHƯA ĐƯỢC ĐỐI SOÁT. " + verify);
+                    ShowAppMessage(verify + " Vì dữ liệu chưa được xác minh đầy đủ, nút Đối soát không được bật.", "Kết quả đối soát", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
             catch(OperationCanceledException){finished=true;dlg.Close();ShowAppMessage("Đã hủy đối soát. Kết quả thu thập dở dang không được sử dụng.","Đối soát");}
             catch(Exception ex){finished=true;dlg.Close();ShowAppMessage("Lỗi khi đối soát danh sách HIS.\n\n"+ex.Message,"Đối soát",MessageBoxButton.OK,MessageBoxImage.Error);}
@@ -2852,6 +2858,70 @@ private const string ReconcileFreshDataCheckScript = @"
             var closeButton = new Button { Content="Đóng", MinWidth=90, Height=42, Padding=new Thickness(12,8,12,8) }; closeButton.Click += (s,e)=>window.Close();
             buttons.Children.Add(returnButton); buttons.Children.Add(changeButton); buttons.Children.Add(createButton); buttons.Children.Add(closeButton);
             DockPanel.SetDock(buttons,Dock.Bottom); root.Children.Add(buttons); root.Children.Add(grid); window.Content=root; window.ShowDialog();
+        }
+
+        private void ShowHospitalReconcileResults(List<HospitalScanRow> rows, string summaryText)
+        {
+            var window = new Window { Title = "Kết quả quét HIS", Width = 1250, Height = 680,
+                MinWidth = 900, MinHeight = 480, Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Background = System.Windows.Media.Brushes.White };
+            var root = new DockPanel { Margin = new Thickness(12) };
+            var summary = new TextBlock { Text = summaryText, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 10), Foreground = System.Windows.Media.Brushes.DarkSlateGray };
+            DockPanel.SetDock(summary, Dock.Top); root.Children.Add(summary);
+            var grid = new DataGrid { ItemsSource = rows, AutoGenerateColumns = false, IsReadOnly = true,
+                CanUserAddRows = false, CanUserDeleteRows = false, HeadersVisibility = DataGridHeadersVisibility.Column };
+            grid.Columns.Add(new DataGridTextColumn { Header = "STT", Binding = new System.Windows.Data.Binding("RowNumber"), Width = 48 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "Mã BN", Binding = new System.Windows.Data.Binding("PatientCode"), Width = 110 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "Tên bệnh nhân", Binding = new System.Windows.Data.Binding("PatientName"), Width = 170 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "Số phiếu", Binding = new System.Windows.Data.Binding("ReceiptCode"), Width = 130 });
+            grid.Columns.Add(new DataGridTextColumn { Header = "Dịch vụ", Binding = new System.Windows.Data.Binding("ServiceName"), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+            grid.Columns.Add(new DataGridTextColumn { Header = "Tiêm cản quang", Binding = new System.Windows.Data.Binding("InjectionStatus"), Width = 120 });
+            root.Children.Add(grid);
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0) };
+            var reconcile = new Button { Content = "Đối soát", MinWidth = 110, Height = 42, Padding = new Thickness(14, 8, 14, 8), Margin = new Thickness(0, 0, 8, 0) };
+            reconcile.Click += async (sender, args) =>
+            {
+                if (rows.Count == 0 || rows.Any(x => string.IsNullOrWhiteSpace(x.PatientCode) || string.IsNullOrWhiteSpace(x.ServiceName)))
+                {
+                    ShowAppMessage(window, "Có dòng thiếu Mã BN hoặc tên dịch vụ đầy đủ. Đã hủy để tránh cập nhật sai trạng thái.");
+                    return;
+                }
+                reconcile.IsEnabled = false;
+                try
+                {
+                    var pairs = rows.Select(x => new HisAppointmentPair
+                    {
+                        PatientCode = x.PatientCode,
+                        ServiceName = x.ServiceName
+                    }).ToList();
+                    var options = SupabaseOptions.Load();
+                    using (var auth = new SupabaseAuthClient(options, new CloudSessionStore()))
+                    using (var client = new SupabaseHisReconcileClient(options, auth))
+                    {
+                        var result = await client.ReconcileAsync(Guid.Parse(_selectedCloudOrganizationId), pairs, CancellationToken.None);
+                        await RefreshCloudAppointmentsAsync(options, auth);
+                        ShowAppMessage(window, "Đối soát hoàn tất.\n\nTổng lịch được cập nhật: " + result.Updated
+                            + "\nChờ tiếp nhận: " + result.Waiting + "\nHủy tiếp nhận: " + result.Cancelled
+                            + "\n\nDanh sách lịch đã được tải lại từ máy chủ.");
+                    }
+                    window.Close();
+                }
+                catch (Exception ex)
+                {
+                    reconcile.IsEnabled = true;
+                    HandleExpiredCloudSession(ex);
+                    ShowAppMessage(window, "Đối soát chưa hoàn tất. Không tự thay đổi dữ liệu cục bộ.\n\n" + ex.Message);
+                }
+            };
+            var cancel = new Button { Content = "Hủy", MinWidth = 90, Height = 42, Padding = new Thickness(14, 8, 14, 8) };
+            cancel.Click += (sender, args) => window.Close();
+            buttons.Children.Add(reconcile); buttons.Children.Add(cancel);
+            DockPanel.SetDock(buttons, Dock.Bottom); root.Children.Add(buttons);
+            window.Content = root; window.ShowDialog();
         }
 
         private async Task<bool> ChangeAppointmentFromScan(HospitalScanRow row, Window owner)
