@@ -2545,13 +2545,15 @@ private const string ReconcileFreshDataCheckScript = @"
                 bool requestStarted=false,requestCompleted=false;
                 int netStarted=0,netPending=0,netFinished=0,netFailed=0,quietPolls=0;
                 string lastUrl="";
-                for(int waitAttempt=0;waitAttempt<240;waitAttempt++)
+                // The HIS may keep unrelated/spurious loading elements visible after its
+                // data requests have completed. Only tracked fetch/XHR activity is used
+                // for this gate. A short safety timeout prevents an indefinite wait.
+                for(int waitAttempt=0;waitAttempt<40;waitAttempt++)
                 {
                     cts.Token.ThrowIfCancellationRequested();
                     var fresh=await frame.EvaluateScriptAsync(@"(function(){
                       var n=window.__sohen30Net||{};
-                      var loading=Array.prototype.slice.call(document.querySelectorAll('.ant-spin-spinning,[aria-busy=true],[class*=loading],[class*=Loading]')).some(function(el){var cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&el.getClientRects().length>0;});
-                      return JSON.stringify({online:navigator.onLine!==false,started:n.started||0,pending:n.pending||0,finished:n.finished||0,failed:n.failed||0,lastUrl:n.lastUrl||'',lastStatus:n.lastStatus||0,loading:loading});
+                      return JSON.stringify({online:navigator.onLine!==false,started:n.started||0,pending:n.pending||0,finished:n.finished||0,failed:n.failed||0,lastUrl:n.lastUrl||'',lastStatus:n.lastStatus||0});
                     })()");
                     if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được request HIS sau khi chọn 30 Ngày.");
                     var state=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
@@ -2559,12 +2561,11 @@ private const string ReconcileFreshDataCheckScript = @"
                     netStarted=Convert.ToInt32(state["started"]);netPending=Convert.ToInt32(state["pending"]);
                     netFinished=Convert.ToInt32(state["finished"]);netFailed=Convert.ToInt32(state["failed"]);
                     lastUrl=Convert.ToString(state["lastUrl"]);
-                    bool loading=Convert.ToBoolean(state["loading"]);
                     if(netStarted>0)requestStarted=true;
-                    if(requestStarted&&netPending==0&&!loading)quietPolls++;else quietPolls=0;
+                    if(requestStarted&&netPending==0)quietPolls++;else quietPolls=0;
                     info.Text="Đang chờ HIS tải dữ liệu 30 ngày: "+netFinished+" request hoàn tất, "+
-                        netPending+" đang chạy, "+netFailed+" lỗi... ("+(waitAttempt+1)+"/240)";
-                    if(requestStarted&&quietPolls>=6){requestCompleted=true;break;}
+                        netPending+" đang chạy, "+netFailed+" lỗi... ("+(waitAttempt+1)+"/40)";
+                    if(requestStarted&&quietPolls>=4){requestCompleted=true;break;}
                     await Task.Delay(500,cts.Token);
                 }
                 if(!requestCompleted)
