@@ -2312,6 +2312,17 @@ namespace PatientAppointmentManager
   receiptEmpty:receipt.length===1&&!receipt[0].value,nameEmpty:names.length===1&&!names[0].value,codeEmpty:codes.length===1&&!codes[0].value});
 })()";
 
+private const string ReconcileSelect30DaysScript = @"
+(function () {
+ function norm(v){return String(v||'').replace(/\\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/đ/g,'d');}
+ function visible(el){if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0;}
+ var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
+ if(days.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút 30 Ngày trước khi chọn CT.',dayButtonMatches:days.length});
+ var before=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
+ days[0].click();
+ return JSON.stringify({ok:true,resourceCountBefore:before});
+})()";
+
 private const string ReconcileSubmitDateFilterScript = @"
 (function () {
  function visible(el){if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0;}
@@ -2431,7 +2442,46 @@ private const string ReconcileFreshDataCheckScript = @"
                         "Số phiếu: "+Convert.ToString(resetInfo["receiptValue"])+"\n"+
                         "Tên bệnh nhân: "+Convert.ToString(resetInfo["nameValue"])+"\n"+
                         "Mã bệnh nhân: "+Convert.ToString(resetInfo["codeValue"]));
-                info.Text="Đang chọn CT trong Loại dịch vụ sau khi đặt lại toàn bộ bộ lọc...";
+                info.Text="Đang chọn 30 Ngày trước khi chọn CT...";
+                var dayFirstResult=await frame.EvaluateScriptAsync(ReconcileSelect30DaysScript);
+                if(!dayFirstResult.Success||dayFirstResult.Result==null)throw new Exception("Không thực hiện được lựa chọn 30 Ngày trước CT.");
+                var dayFirstInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(dayFirstResult.Result));
+                if(!Convert.ToBoolean(dayFirstInfo["ok"]))throw new Exception(Convert.ToString(dayFirstInfo["error"]));
+                int dayFirstBefore=Convert.ToInt32(dayFirstInfo["resourceCountBefore"]);
+                bool dayFirstRequest=false;
+                Dictionary<string,object> dayFirstFresh=null;
+                for(int waitAttempt=0;waitAttempt<60;waitAttempt++)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
+                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được HIS khi tải 30 Ngày trước CT.");
+                    dayFirstFresh=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
+                    if(!Convert.ToBoolean(dayFirstFresh["online"]))throw new Exception("HIS ngoại tuyến khi tải 30 Ngày.");
+                    if(Convert.ToInt32(dayFirstFresh["resourceCount"])>dayFirstBefore){dayFirstRequest=true;break;}
+                    info.Text="Đang chờ HIS nhận yêu cầu 30 Ngày trước CT... ("+(waitAttempt+1)+"/60)";
+                    await Task.Delay(500,cts.Token);
+                }
+                if(!dayFirstRequest)throw new Exception("Chọn 30 Ngày nhưng HIS không gửi yêu cầu tải dữ liệu mới.");
+                int dayQuiet=0,dayLastResources=-1,dayLastRows=-1,dayLastTotal=-2;
+                for(int waitAttempt=0;waitAttempt<120;waitAttempt++)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
+                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được tiến trình tải 30 Ngày trước CT.");
+                    dayFirstFresh=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
+                    int resources=Convert.ToInt32(dayFirstFresh["resourceCount"]);
+                    int rows=Convert.ToInt32(dayFirstFresh["rowCount"]);
+                    int total=dayFirstFresh["total"]==null?-1:Convert.ToInt32(dayFirstFresh["total"]);
+                    bool loading=Convert.ToBoolean(dayFirstFresh["loading"]);
+                    bool unchanged=resources==dayLastResources&&rows==dayLastRows&&total==dayLastTotal;
+                    dayQuiet=!loading&&unchanged?dayQuiet+1:0;
+                    dayLastResources=resources;dayLastRows=rows;dayLastTotal=total;
+                    info.Text="Đang chờ HIS tải xong 30 Ngày trước CT: "+rows+" dòng...";
+                    if(dayQuiet>=5)break;
+                    await Task.Delay(500,cts.Token);
+                }
+                if(dayQuiet<5)throw new Exception("HIS chưa tải ổn định danh sách 30 Ngày trước khi chọn CT. Không đối soát dữ liệu cũ.");
+                info.Text="Đã tải xong 30 Ngày. Đang chọn CT trong Loại dịch vụ...";
                 Dictionary<string,object> selectInfo=null;
                 bool serviceVerified=false;
                 for(int selectAttempt=0;selectAttempt<4;selectAttempt++)
@@ -2451,7 +2501,7 @@ private const string ReconcileFreshDataCheckScript = @"
                     var diagnostic=new JavaScriptSerializer(){MaxJsonLength=1024*1024}.Serialize(selectInfo??new Dictionary<string,object>());
                     throw new Exception("Không xác minh được Loại dịch vụ CT. Đã dừng đối soát, không lấy danh sách để tránh sai số.\n\n"+diagnostic);
                 }
-                info.Text="Đã chọn khoảng 30 ngày. Đang bấm Tìm kiếm để HIS truy vấn lại dữ liệu...";
+                info.Text="Đã chọn 30 Ngày trước CT và xác minh CT. Đang bấm Tìm kiếm để áp dụng đồng thời hai bộ lọc...";
                 var submit=await frame.EvaluateScriptAsync(ReconcileSubmitDateFilterScript);
                 if(!submit.Success||submit.Result==null)throw new Exception("Không kích hoạt được nút Tìm kiếm HIS sau khi chọn 30 Ngày.");
                 var submitInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(submit.Result));
