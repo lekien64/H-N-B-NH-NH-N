@@ -2262,6 +2262,36 @@ namespace PatientAppointmentManager
  if(current==='ct'){
   var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
   if(days.length!==1)return JSON.stringify({ok:false,error:'Đã chọn CT nhưng không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length,currentValue:current});
+  // Install temporary fetch/XHR instrumentation before the preset click.
+  // The HIS uses lazy loading, so the first page may contain only today's rows.
+  // Network completion, not old dates in the first viewport, gates the initial scroll.
+  var net={started:0,finished:0,failed:0,pending:0,lastUrl:'',lastStatus:0};
+  window.__sohen30Net=net;
+  if(!window.__sohen30FetchWrapped&&typeof window.fetch==='function'){
+   var originalFetch=window.fetch;
+   window.fetch=function(){
+    net.started++;net.pending++;
+    try{
+     return originalFetch.apply(this,arguments).then(function(response){
+      net.finished++;net.pending=Math.max(0,net.pending-1);net.lastStatus=response.status;
+      try{net.lastUrl=String(response.url||'').slice(0,240);}catch(e){}
+      return response;
+     },function(error){net.failed++;net.pending=Math.max(0,net.pending-1);throw error;});
+    }catch(error){net.failed++;net.pending=Math.max(0,net.pending-1);throw error;}
+   };
+   window.__sohen30FetchWrapped=true;
+  }
+  if(!window.__sohen30XhrWrapped&&window.XMLHttpRequest){
+   var originalOpen=XMLHttpRequest.prototype.open,originalSend=XMLHttpRequest.prototype.send;
+   XMLHttpRequest.prototype.open=function(method,url){this.__sohen30Url=String(url||'');return originalOpen.apply(this,arguments);};
+   XMLHttpRequest.prototype.send=function(){
+    var xhr=this,done=false;net.started++;net.pending++;
+    function finish(){if(done)return;done=true;net.pending=Math.max(0,net.pending-1);if(xhr.status>=200&&xhr.status<400)net.finished++;else net.failed++;net.lastStatus=xhr.status||0;net.lastUrl=(xhr.__sohen30Url||'').slice(0,240);}
+    xhr.addEventListener('loadend',finish);
+    return originalSend.apply(this,arguments);
+   };
+   window.__sohen30XhrWrapped=true;
+  }
   // Snapshot the current list immediately before clicking 30 Ngày.
   // HIS reloads automatically after this click.
   var dayResourceCountBefore=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
@@ -2497,43 +2527,40 @@ private const string ReconcileFreshDataCheckScript = @"
                     throw new Exception("Không chọn được CT và kích hoạt 30 Ngày. Đã dừng để tránh lấy sai dữ liệu.\n\n"+diagnostic);
                 }
 
-                // Không coi nút 30 Ngày đổi màu hoặc request kết thúc là dữ liệu mới.
-                // Danh sách hôm nay có thể vẫn còn nguyên (ví dụ 25 dòng). Chỉ cho
-                // phép cuộn khi chính các dòng trong bảng đã có ngày chỉ định cũ hơn hôm nay.
-                info.Text="Đã chọn CT và bấm 30 Ngày. Đang chờ bảng chuyển sang dữ liệu 30 ngày...";
-                bool dateRangeDataReady=false;
-                int currentRows=Convert.ToInt32(selectInfo["rowCountBefore"]);
-                int olderDateCount=0,datedRowCount=0,stablePolls=0,lastRows=-1,lastOlder=-1;
-                string samples="";
+                // HIS tải nối tiếp: trang đầu có thể vẫn chỉ gồm các chỉ định hôm nay.
+                // Chờ request do chính thao tác 30 Ngày hoàn tất, không đòi ngày cũ xuất hiện
+                // trước khi cuộn vì các dòng cũ chỉ được HIS nạp ở các lượt cuộn tiếp theo.
+                info.Text="Đã chọn CT và bấm 30 Ngày. Đang chờ HIS hoàn tất yêu cầu tải...";
+                bool requestStarted=false,requestCompleted=false;
+                int netStarted=0,netPending=0,netFinished=0,netFailed=0,quietPolls=0;
+                string lastUrl="";
                 for(int waitAttempt=0;waitAttempt<240;waitAttempt++)
                 {
                     cts.Token.ThrowIfCancellationRequested();
-                    var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
-                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được dữ liệu HIS sau khi chọn 30 Ngày.");
+                    var fresh=await frame.EvaluateScriptAsync(@"(function(){
+                      var n=window.__sohen30Net||{};
+                      var loading=Array.prototype.slice.call(document.querySelectorAll('.ant-spin-spinning,[aria-busy=true],[class*=loading],[class*=Loading]')).some(function(el){var cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&el.getClientRects().length>0;});
+                      return JSON.stringify({online:navigator.onLine!==false,started:n.started||0,pending:n.pending||0,finished:n.finished||0,failed:n.failed||0,lastUrl:n.lastUrl||'',lastStatus:n.lastStatus||0,loading:loading});
+                    })()");
+                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được request HIS sau khi chọn 30 Ngày.");
                     var state=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
                     if(!Convert.ToBoolean(state["online"]))throw new Exception("HIS ngoại tuyến. Đã dừng để không dùng dữ liệu cũ.");
-                    currentRows=Convert.ToInt32(state["rowCount"]);
-                    datedRowCount=Convert.ToInt32(state["datedRowCount"]);
-                    olderDateCount=Convert.ToInt32(state["olderDateCount"]);
+                    netStarted=Convert.ToInt32(state["started"]);netPending=Convert.ToInt32(state["pending"]);
+                    netFinished=Convert.ToInt32(state["finished"]);netFailed=Convert.ToInt32(state["failed"]);
+                    lastUrl=Convert.ToString(state["lastUrl"]);
                     bool loading=Convert.ToBoolean(state["loading"]);
-                    samples=state.ContainsKey("dateSamples")?new JavaScriptSerializer().Serialize(state["dateSamples"]):"[]";
-                    // Explicit proof of a 30-day result: at least one displayed
-                    // CT row has an order date before today. A blue preset button
-                    // or a completed request alone is not sufficient.
-                    bool ready=olderDateCount>0 && datedRowCount>0 && !loading;
-                    if(ready && currentRows==lastRows && olderDateCount==lastOlder)stablePolls++;
-                    else stablePolls=ready?1:0;
-                    lastRows=currentRows;lastOlder=olderDateCount;
-                    info.Text="Đang xác minh dữ liệu CT 30 ngày: "+currentRows+" dòng, "+olderDateCount+
-                        " dòng có ngày trước hôm nay... ("+(waitAttempt+1)+"/240)";
-                    if(stablePolls>=4){dateRangeDataReady=true;break;}
+                    if(netStarted>0)requestStarted=true;
+                    if(requestStarted&&netPending==0&&!loading)quietPolls++;else quietPolls=0;
+                    info.Text="Đang chờ HIS tải dữ liệu 30 ngày: "+netFinished+" request hoàn tất, "+
+                        netPending+" đang chạy, "+netFailed+" lỗi... ("+(waitAttempt+1)+"/240)";
+                    if(requestStarted&&quietPolls>=6){requestCompleted=true;break;}
                     await Task.Delay(500,cts.Token);
                 }
-                if(!dateRangeDataReady)
-                    throw new Exception("Bộ lọc 30 Ngày đã được chọn nhưng bảng HIS vẫn chưa chuyển sang dữ liệu 30 ngày. "+
-                        "Hiện có "+currentRows+" dòng, "+olderDateCount+" dòng có ngày trước hôm nay. "+
-                        "Mẫu ngày đang hiển thị: "+samples+". Đã dừng, chưa cuộn và chưa thu thập.");
-                info.Text="Đã xác nhận bảng HIS chuyển sang dữ liệu 30 ngày. Bắt đầu cuộn để tải toàn bộ...";
+                if(!requestCompleted)
+                    throw new Exception("Chưa xác nhận được HIS hoàn tất yêu cầu tải sau khi bấm 30 Ngày. "+
+                        "Request bắt đầu: "+netStarted+", hoàn tất: "+netFinished+", đang chạy: "+netPending+
+                        ", lỗi: "+netFailed+". URL cuối: "+lastUrl+". Đã dừng, chưa cuộn và chưa thu thập.");
+                info.Text="HIS đã hoàn tất request sau khi chọn 30 Ngày. Bắt đầu cuộn để tải các trang nối tiếp...";
                 info.Text="Đã áp dụng bộ lọc Loại dịch vụ CT và 30 ngày. Đang chuẩn bị cuộn danh sách...";
                 await Task.Delay(500,cts.Token);
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
