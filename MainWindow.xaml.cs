@@ -2312,6 +2312,22 @@ namespace PatientAppointmentManager
   receiptEmpty:receipt.length===1&&!receipt[0].value,nameEmpty:names.length===1&&!names[0].value,codeEmpty:codes.length===1&&!codes[0].value});
 })()";
 
+private const string ReconcileSubmitDateFilterScript = @"
+(function () {
+ function visible(el){if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0;}
+ function compact(v){return String(v||'').toLowerCase().replace(/\\s+/g,'');}
+ function iconShape(el){var svg=el.querySelector('svg');if(!svg)return '';return Array.prototype.slice.call(svg.querySelectorAll('path,circle,rect,line,polyline,polygon')).map(function(p){return [p.tagName,p.getAttribute('d')||'',p.getAttribute('class')||''].join(' ');}).join(' ').toLowerCase();}
+ var controls=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
+  if(!visible(el)||!el.querySelector('svg'))return false;
+  var r=el.getBoundingClientRect();return r.width>=24&&r.width<=60&&r.height>=24&&r.height<=60;
+ });
+ var searches=controls.filter(function(el){var shape=compact(iconShape(el));return shape.indexOf('m909.6')>=0&&shape.indexOf('854.5')>=0;});
+ if(searches.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút Tìm kiếm HIS sau khi chọn 30 Ngày.',searchButtonMatches:searches.length,buttons:controls.map(function(el){return {text:(el.innerText||el.textContent||'').trim(),icon:iconShape(el).slice(0,180)};})});
+ var before=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
+ searches[0].click();
+ return JSON.stringify({ok:true,resourceCountBefore:before});
+})()";
+
 private const string ReconcileFreshDataCheckScript = @"
 (function () {
   var count=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
@@ -2435,9 +2451,14 @@ private const string ReconcileFreshDataCheckScript = @"
                     var diagnostic=new JavaScriptSerializer(){MaxJsonLength=1024*1024}.Serialize(selectInfo??new Dictionary<string,object>());
                     throw new Exception("Không xác minh được Loại dịch vụ CT. Đã dừng đối soát, không lấy danh sách để tránh sai số.\n\n"+diagnostic);
                 }
-                info.Text="Đang chờ yêu cầu tải riêng của bộ lọc 30 ngày...";
+                info.Text="Đã chọn khoảng 30 ngày. Đang bấm Tìm kiếm để HIS truy vấn lại dữ liệu...";
+                var submit=await frame.EvaluateScriptAsync(ReconcileSubmitDateFilterScript);
+                if(!submit.Success||submit.Result==null)throw new Exception("Không kích hoạt được nút Tìm kiếm HIS sau khi chọn 30 Ngày.");
+                var submitInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(submit.Result));
+                if(!Convert.ToBoolean(submitInfo["ok"]))throw new Exception(Convert.ToString(submitInfo["error"]));
+                info.Text="Đang chờ HIS trả dữ liệu cho khoảng 30 ngày...";
                 Dictionary<string,object> freshInfo=null;
-                int beforeCount=Convert.ToInt32(selectInfo["dayResourceCountBefore"]);
+                int beforeCount=Convert.ToInt32(submitInfo["resourceCountBefore"]);
                 bool freshRequestDetected=false;
                 for(int waitAttempt=0;waitAttempt<30;waitAttempt++)
                 {
