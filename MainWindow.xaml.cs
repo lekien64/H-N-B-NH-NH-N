@@ -2543,6 +2543,15 @@ private const string ReconcileFreshDataCheckScript = @"
                     double full=meta.ContainsKey("full")?Convert.ToDouble(meta["full"]):0;
                     bool atBottom=meta.ContainsKey("atBottom")&&Convert.ToBoolean(meta["atBottom"]);
                     info.Text="Đang cuộn và thu thập danh sách HIS: "+collected.Count+" dòng.\nĐang kích hoạt tải nối tiếp...";
+                    // HIS footer is authoritative only after it reports "All N rows loaded".
+                    // When every one of those N rows has been collected, no more scroll nudges
+                    // are needed; stop immediately instead of waiting for a fragile bottom state.
+                    if(footerTotal>=0 && collected.Count==footerTotal)
+                    {
+                        reachedBottom=true;
+                        lastFooterTotal=footerTotal;
+                        break;
+                    }
                     if(atBottom)
                     {
                         bool unchanged=stableBottomPasses>0&&Math.Abs(full-lastBottomHeight)<=2&&domRows==lastBottomRows&&collected.Count==lastCollected&&footerTotal==lastFooterTotal;
