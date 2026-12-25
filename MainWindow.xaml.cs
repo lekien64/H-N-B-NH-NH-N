@@ -2262,8 +2262,11 @@ namespace PatientAppointmentManager
  if(current==='ct'){
   var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
   if(days.length!==1)return JSON.stringify({ok:false,error:'Đã chọn CT nhưng không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length,currentValue:current});
+  // Snapshot the request counter immediately before the 30-day action.
+  // Requests caused by clearing filters or selecting CT must not count as the 30-day reload.
+  var dayResourceCountBefore=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
   days[0].click();
-  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,currentValue:current});
+  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,currentValue:current,dayResourceCountBefore:dayResourceCountBefore});
  }
  // Ant Design renders its dropdown in a portal, outside the .ant-select root.
  var dropdowns=Array.prototype.slice.call(document.querySelectorAll('.ant-select-dropdown')).filter(function(el){return visible(el)&&!el.classList.contains('ant-select-dropdown-hidden');});
@@ -2315,7 +2318,10 @@ private const string ReconcileFreshDataCheckScript = @"
   var online=navigator.onLine!==false;
   var text=(document.body?document.body.innerText:'').replace(/\s+/g,' ');
   var m=text.match(/All\s+([\d,]+)\s+Rows\s+loaded/i);
-  return JSON.stringify({online:online,resourceCount:count,total:m?parseInt(m[1].replace(/,/g,''),10):null});
+  var table=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table');
+  var rowCount=table?Array.prototype.slice.call(table.querySelectorAll('tr')).filter(function(r){return r.querySelectorAll('td').length>=13&&r.getClientRects().length>0;}).length:0;
+  var loading=Array.prototype.slice.call(document.querySelectorAll('.ant-spin-spinning,[aria-busy=true],[class*=loading],[class*=Loading]')).some(function(el){var cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&el.getClientRects().length>0;});
+  return JSON.stringify({online:online,resourceCount:count,total:m?parseInt(m[1].replace(/,/g,''),10):null,rowCount:rowCount,loading:loading});
 })()";
 
         private const string ReconcileResetScrollScript = @"
@@ -2429,13 +2435,11 @@ private const string ReconcileFreshDataCheckScript = @"
                     var diagnostic=new JavaScriptSerializer(){MaxJsonLength=1024*1024}.Serialize(selectInfo??new Dictionary<string,object>());
                     throw new Exception("Không xác minh được Loại dịch vụ CT. Đã dừng đối soát, không lấy danh sách để tránh sai số.\n\n"+diagnostic);
                 }
-                await Task.Delay(1800,cts.Token);
-                info.Text="Đang kiểm tra HIS có tải dữ liệu mới, không dùng bảng cũ...";
+                info.Text="Đang chờ yêu cầu tải riêng của bộ lọc 30 ngày...";
                 Dictionary<string,object> freshInfo=null;
-                int beforeCount=Convert.ToInt32(prepareInfo["resourceCountBefore"]);
-                // Confirm the filter generated a fresh HIS request. The authoritative footer appears after scrolling.
+                int beforeCount=Convert.ToInt32(selectInfo["dayResourceCountBefore"]);
                 bool freshRequestDetected=false;
-                for(int waitAttempt=0;waitAttempt<20;waitAttempt++)
+                for(int waitAttempt=0;waitAttempt<30;waitAttempt++)
                 {
                     cts.Token.ThrowIfCancellationRequested();
                     var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
@@ -2443,10 +2447,29 @@ private const string ReconcileFreshDataCheckScript = @"
                     freshInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
                     if(!Convert.ToBoolean(freshInfo["online"]))throw new Exception("HIS đang ngoại tuyến. Đã dừng để tránh dùng dữ liệu cũ.");
                     if(Convert.ToInt32(freshInfo["resourceCount"])>beforeCount){freshRequestDetected=true;break;}
-                    info.Text="Đang chờ HIS gửi yêu cầu tải danh sách mới... ("+(waitAttempt+1)+"/20)";
-                    await Task.Delay(750,cts.Token);
+                    info.Text="Đang chờ HIS gửi yêu cầu tải 30 ngày... ("+(waitAttempt+1)+"/30)";
+                    await Task.Delay(500,cts.Token);
                 }
-                if(!freshRequestDetected)throw new Exception("Không phát hiện yêu cầu tải dữ liệu HIS mới sau khi đặt bộ lọc. Không tiếp tục đối soát.");
+                if(!freshRequestDetected)throw new Exception("Sau khi bấm 30 Ngày không phát hiện yêu cầu tải mới. Không dùng bảng cũ để đối soát.");
+                int quietPolls=0,lastResources=-1,lastRows=-1,lastTotal=-2;
+                for(int waitAttempt=0;waitAttempt<40;waitAttempt++)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
+                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được trạng thái hoàn tất tải 30 ngày.");
+                    freshInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
+                    int resources=Convert.ToInt32(freshInfo["resourceCount"]);
+                    int rowCount=Convert.ToInt32(freshInfo["rowCount"]);
+                    int total=freshInfo["total"]==null?-1:Convert.ToInt32(freshInfo["total"]);
+                    bool loading=Convert.ToBoolean(freshInfo["loading"]);
+                    bool unchanged=resources==lastResources&&rowCount==lastRows&&total==lastTotal;
+                    quietPolls=!loading&&unchanged?quietPolls+1:0;
+                    lastResources=resources;lastRows=rowCount;lastTotal=total;
+                    info.Text="HIS đã nhận yêu cầu 30 ngày. Đang chờ bảng tải xong: "+rowCount+" dòng hiển thị...";
+                    if(quietPolls>=4)break;
+                    await Task.Delay(500,cts.Token);
+                }
+                if(quietPolls<4)throw new Exception("HIS chưa ổn định sau khi chọn 30 Ngày. Đã dừng, không đối soát dữ liệu đang tải dở.");
                 info.Text="Đã áp dụng bộ lọc Loại dịch vụ CT và 30 ngày. Đang chuẩn bị cuộn danh sách...";
                 await Task.Delay(500,cts.Token);
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
@@ -2456,7 +2479,7 @@ private const string ReconcileFreshDataCheckScript = @"
 
                 var serializer=new JavaScriptSerializer();
                 var collected=new Dictionary<string,Dictionary<string,object>>(StringComparer.OrdinalIgnoreCase);
-                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;double lastBottomHeight=-1;int lastBottomRows=-1;int lastCollected=-1;int lastFooterTotal=-1;
+                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;int noMovePasses=0;double lastBottomHeight=-1;int lastBottomRows=-1;int lastCollected=-1;int lastFooterTotal=-1;
                 while(passes<240)
                 {
                     cts.Token.ThrowIfCancellationRequested();
@@ -2498,9 +2521,12 @@ private const string ReconcileFreshDataCheckScript = @"
                     if(!adv.Success||adv.Result==null)throw new Exception("Không thực hiện được thao tác cuộn HIS.");
                     if(!Convert.ToBoolean(adv.Result))
                     {
+                        noMovePasses++;
+                        if(noMovePasses>=8)throw new Exception("Không cuộn được vùng danh sách HIS sau 8 lần thử. Đã dừng để tránh chạy vô hạn. Hãy gửi ảnh thông báo lỗi để kiểm tra đúng vùng cuộn.");
                         await Task.Delay(700,cts.Token);
                         continue;
                     }
+                    noMovePasses=0;
                     await Task.Delay(650,cts.Token);
                 }
                 if(!reachedBottom)throw new Exception("Đã vượt quá giới hạn cuộn mà chưa xác nhận đến cuối danh sách HIS. Không thực hiện đối soát số lượng.");
