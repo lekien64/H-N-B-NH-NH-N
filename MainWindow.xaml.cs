@@ -2205,29 +2205,23 @@ namespace PatientAppointmentManager
   }).map(function(el){
     var r=el.getBoundingClientRect();return {el:el,x:r.x,y:r.y,w:r.width,h:r.height,icon:iconShape(el),cl:cls(el)};
   }).filter(function(x){return x.w<=60&&x.h<=60;});
-  var clusters=[];
-  controls.forEach(function(a){
-    var row=controls.filter(function(b){return Math.abs(b.y-a.y)<=5&&Math.abs(b.h-a.h)<=5;})
-      .sort(function(x,y){return x.x-y.x;});
-    for(var i=0;i<=row.length-4;i++){
-      var group=row.slice(i,i+4);
-      var close=true;
-      for(var k=1;k<4;k++)if(group[k].x-group[k-1].x<25||group[k].x-group[k-1].x>65)close=false;
-      if(close&&group[0].el===a.el)clusters.push(group);
-    }
-  });
-  // Ant Design may wrap each toolbar button in a separate form-item DIV.
-  // The stable identity is the unique four-icon sequence on one horizontal row,
-  // not a shared immediate parent.
-  if(clusters.length!==1){
-    var diag=controls.map(function(x,i){return {i:i,cls:x.cl.slice(0,90),icon:x.icon.slice(0,100),rect:{x:Math.round(x.x),y:Math.round(x.y),w:Math.round(x.w),h:Math.round(x.h)}};});
-    return JSON.stringify({ok:false,error:'Không xác định duy nhất cụm 4 nút Tìm kiếm, X, Làm mới, Tải xuống. Chưa bấm nút nào.',clusterCount:clusters.length,toolbarButtons:diag.slice(0,20)});
+  // Identify each toolbar action by its SVG geometry, not coordinates or parent wrappers.
+  function compact(v){return String(v||'').toLowerCase().replace(/\\s+/g,'');}
+  function hasShape(x,token){return compact(x.icon).indexOf(token)>=0;}
+  var searches=controls.filter(function(x){return hasShape(x,'m909.6')&&hasShape(x,'854.5');});
+  var resets=controls.filter(function(x){return hasShape(x,'m512')&&hasShape(x,'64c247');});
+  var refreshes=controls.filter(function(x){return hasShape(x,'m21')&&hasShape(x,'12a9');});
+  var downloads=controls.filter(function(x){return hasShape(x,'m505.7')&&hasShape(x,'661a8');});
+  if(searches.length!==1||resets.length!==1||refreshes.length!==1||downloads.length!==1){
+    return JSON.stringify({ok:false,error:'Không xác định duy nhất các biểu tượng Tìm kiếm, X, Làm mới, Tải xuống. Chưa bấm nút nào.',matches:{search:searches.length,reset:resets.length,refresh:refreshes.length,download:downloads.length}});
   }
-  var group=clusters[0], reset=group[1].el;
-  // Guard: the target must be between two neighboring icon buttons and be the
-  // second button in the four-control cluster, never a date-picker clear icon.
-  if(!reset||reset.parentElement!==group[0].el.parentElement)
-    return JSON.stringify({ok:false,error:'Không xác minh được vị trí nút X trong cụm thao tác. Chưa bấm nút nào.'});
+  var search=searches[0],resetInfo=resets[0],refresh=refreshes[0],download=downloads[0];
+  var sameRow=[search,resetInfo,refresh,download].every(function(x){return Math.abs(x.y-search.y)<=5&&Math.abs(x.h-search.h)<=5;});
+  var ordered=search.x<resetInfo.x&&resetInfo.x<refresh.x&&refresh.x<download.x;
+  var gaps=[resetInfo.x-search.x,refresh.x-resetInfo.x,download.x-refresh.x];
+  if(!sameRow||!ordered||gaps.some(function(g){return g<20||g>100;}))
+    return JSON.stringify({ok:false,error:'Đã nhận diện biểu tượng nhưng chúng không tạo thành một dãy thao tác cùng hàng đúng thứ tự. Chưa bấm nút nào.',sameRow:sameRow,ordered:ordered,gaps:gaps});
+  var reset=resetInfo.el;
   reset.click();
   function labelOf(el) {
     var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];
