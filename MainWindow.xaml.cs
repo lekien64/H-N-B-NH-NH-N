@@ -1447,27 +1447,25 @@ namespace PatientAppointmentManager
                 var rows = serializer.Deserialize<System.Collections.ArrayList>(
                     Convert.ToString(response.Result));
 
-                // Chỉ tự động xử lý đúng một bệnh nhân. Nhiều kết quả không đổi
-                // quy trình hiện tại, vẫn chờ người dùng bấm "Quét danh sách".
-                if (rows == null || rows.Count != 1)
+                // Chỉ kích hoạt thông báo trùng khi kết quả có từ 1 đến 9 chỉ định.
+                // Từ 10 dòng trở lên giữ nguyên thao tác thủ công bằng nút Quét danh sách.
+                if (rows == null || rows.Count == 0 || rows.Count >= 10)
                 {
-                    // Kết quả đã rời trạng thái một bệnh nhân (đang tải, rỗng
-                    // hoặc nhiều dòng): kết thúc chu kỳ cũ để lượt tra cứu kế
-                    // tiếp có thể phát thông báo, kể cả khi là bệnh nhân khác.
                     _singlePatientPendingKey = "";
                     _singlePatientStablePolls = 0;
                     _singlePatientNoticesShown.Clear();
                     return;
                 }
 
-                var data = rows[0] as Dictionary<string, object>;
-                if (data == null) return;
-                string receipt = GetScanValue(data, "receiptCode");
-                string patient = GetScanValue(data, "patientCode");
-                if (string.IsNullOrWhiteSpace(receipt) || string.IsNullOrWhiteSpace(patient))
-                    return;
-
-                string key = patient + "|" + receipt;
+                var candidates = rows.Cast<object>()
+                    .OfType<Dictionary<string, object>>()
+                    .Where(d => !string.IsNullOrWhiteSpace(GetScanValue(d, "patientCode"))
+                        && !string.IsNullOrWhiteSpace(GetScanValue(d, "serviceName")))
+                    .ToList();
+                if (candidates.Count == 0) return;
+                string key = string.Join(";", candidates.Select(d =>
+                    GetScanValue(d, "patientCode") + "|" + GetScanValue(d, "serviceName"))
+                    .OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
                 // Khi trang chuyển sang bệnh nhân khác, chỉ giữ trạng thái
                 // chống lặp cho kết quả hiện tại. Không để dấu đã thông báo
@@ -1489,28 +1487,37 @@ namespace PatientAppointmentManager
                 // bảng đang tải dở và tạm thời mới có một dòng.
                 if (_singlePatientStablePolls < 2) return;
 
-                var appointment = Database.FindActiveAppointment(patient, GetScanValue(data, "serviceName"), _selectedCloudOrganizationId);
-                if (appointment == null) return;
-
-                var row = new HospitalScanRow
+                foreach (var data in candidates)
                 {
-                    ReceiptCode = receipt,
-                    PatientCode = patient,
-                    PatientName = GetScanValue(data, "patientName"),
-                    Age = GetScanValue(data, "age"),
-                    Department = GetScanValue(data, "department"),
-                    InjectionStatus = DetectInjectionStatus(GetScanValue(data, "serviceName")),
-                    OrderedAt = GetScanValue(data, "orderedAt"),
-                    ServiceName = GetScanValue(data, "serviceName"),
-                    Room = GetScanValue(data, "room"),
-                    Status = "ĐÃ CÓ LỊCH",
-                    ExistingAppointmentId = appointment.Id,
-                    ExistingAppointmentDate = appointment.AppointmentDate.ToString("dd/MM/yyyy"),
-                    ExistingShift = appointment.Shift
-                };
+                    string patient = GetScanValue(data, "patientCode");
+                    string receipt = GetScanValue(data, "receiptCode");
+                    string service = GetScanValue(data, "serviceName");
+                    string noticeKey = patient + "|" + service;
+                    if (_singlePatientNoticesShown.Contains(noticeKey)) continue;
+                    var appointment = Database.FindActiveAppointment(patient, service, _selectedCloudOrganizationId);
+                    if (appointment == null) continue;
 
-                _singlePatientNoticesShown.Add(key);
-                ShowDuplicateNotice(row, appointment);
+                    var row = new HospitalScanRow
+                    {
+                        ReceiptCode = receipt,
+                        PatientCode = patient,
+                        PatientName = GetScanValue(data, "patientName"),
+                        Age = GetScanValue(data, "age"),
+                        Department = GetScanValue(data, "department"),
+                        InjectionStatus = DetectInjectionStatus(service),
+                        OrderedAt = GetScanValue(data, "orderedAt"),
+                        ServiceName = service,
+                        Room = GetScanValue(data, "room"),
+                        Status = appointment.Status == "Hủy tiếp nhận" ? "HỦY TIẾP NHẬN" : "ĐÃ CÓ LỊCH",
+                        ExistingAppointmentId = appointment.Id,
+                        ExistingAppointmentDate = appointment.AppointmentDate.ToString("dd/MM/yyyy"),
+                        ExistingShift = appointment.Shift
+                    };
+
+                    _singlePatientNoticesShown.Add(noticeKey);
+                    ShowDuplicateNotice(row, appointment);
+                    break;
+                }
             }
             catch
             {
@@ -2744,7 +2751,7 @@ private const string ReconcileFreshDataCheckScript = @"
                     var r = new HospitalScanRow { ReceiptCode=receipt, PatientCode=patient,
                         PatientName=GetScanValue(d,"patientName"), Age=GetScanValue(d,"age"), Department=GetScanValue(d,"department"),
                         InjectionStatus=DetectInjectionStatus(GetScanValue(d,"serviceName")), OrderedAt=GetScanValue(d,"orderedAt"), ServiceName=GetScanValue(d,"serviceName"), Room=GetScanValue(d,"room") };
-                    if (match != null) { r.Status = match.Status == "Đã hẹn" ? "ĐÃ CÓ LỊCH" : "ĐÃ TRẢ HẸN"; r.ExistingAppointmentId=match.Id; r.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy"); r.ExistingShift=match.Shift; }
+                    if (match != null) { r.Status = match.Status == "Chờ tiếp nhận" ? "ĐÃ CÓ LỊCH" : (match.Status == "Hủy tiếp nhận" ? "HỦY TIẾP NHẬN" : "ĐÃ TRẢ HẸN"); r.ExistingAppointmentId=match.Id; r.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy"); r.ExistingShift=match.Shift; }
                     else r.Status="CHƯA CÓ LỊCH";
                     results.Add(r);
                 }
@@ -2760,9 +2767,9 @@ private const string ReconcileFreshDataCheckScript = @"
                 // Nếu trang có nhiều bệnh nhân, luôn hiển thị bảng kết quả để
                 // người dùng xem và chọn đúng dòng. Chỉ dùng hộp thoại trùng lịch
                 // rút gọn khi lượt quét chỉ có duy nhất một bệnh nhân.
-                if (results.Count == 1)
+                if (results.Count < 10)
                 {
-                    var duplicate = results[0];
+                    var duplicate = results.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.PatientCode) && !string.IsNullOrWhiteSpace(x.ServiceName));
 
                     // Chỉ mở thông báo rút gọn khi bệnh nhân đang có lịch hẹn còn hiệu lực.
                     // Nếu chưa có lịch hoặc lịch cũ đã trả hẹn, giữ nguyên cửa sổ kết quả
@@ -2849,7 +2856,7 @@ private const string ReconcileFreshDataCheckScript = @"
                 if (await CreateAppointmentFromScan(selected, window)) {
                     _singlePatientNoticesShown.Add((selected.PatientCode ?? "").Trim() + "|" + (selected.ReceiptCode ?? "").Trim());
                     selected.Status="ĐÃ CÓ LỊCH";
-                    var match=Database.FindActiveAppointment(selected.PatientCode,selected.ReceiptCode,_selectedCloudOrganizationId);
+                    var match=Database.FindActiveAppointment(selected.PatientCode,selected.ServiceName,_selectedCloudOrganizationId);
                     if(match!=null){selected.ExistingAppointmentId=match.Id;selected.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy");selected.ExistingShift=match.Shift;}
                     grid.Items.Refresh(); LoadAppointments();
                     window.Close();
