@@ -2337,7 +2337,7 @@ namespace PatientAppointmentManager
                 if(!prepareInfo.ContainsKey("ok")||!Convert.ToBoolean(prepareInfo["ok"]))
                 {
                     var diagnosticData=new Dictionary<string,object>();
-                    foreach(string key in new[]{"visibleControlCount","semanticCandidates","controls"})
+                    foreach(string key in new[]{"visibleControlCount","candidates","semanticCandidates","controls"})
                         if(prepareInfo.ContainsKey(key))diagnosticData[key]=prepareInfo[key];
                     string diagnostic=diagnosticData.Count>0?new JavaScriptSerializer(){MaxJsonLength=1024*1024}.Serialize(diagnosticData):"Không có dữ liệu nút trả về từ JavaScript.";
                     throw new Exception((prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.")+
