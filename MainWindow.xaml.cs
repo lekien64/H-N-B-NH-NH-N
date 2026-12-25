@@ -2263,7 +2263,12 @@ namespace PatientAppointmentManager
   return norm(selected?(selected.innerText||selected.textContent||selected.getAttribute('title')):root.innerText||root.textContent);
  }
  var current=currentValue();
- // X resets every HIS filter. Always open the now-reset service selector and explicitly choose CT.
+ // This branch is reached only on a later verification pass, after this reconciliation has explicitly selected CT.
+ if(current==='ct'||current.indexOf('ct ')===0){
+  var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
+  if(days.length!==1)return JSON.stringify({ok:false,error:'Đã chọn CT nhưng không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length,currentValue:current});
+  days[0].click();return JSON.stringify({ok:true,stage:'verified',serviceOk:true,dayClicked:true,currentValue:current});
+ }
  (root.querySelector('.ant-select-selector,[role=combobox]')||root).click();
  return JSON.stringify({ok:false,stage:'opened',currentValue:current});
  if(native){
