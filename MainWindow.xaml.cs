@@ -2191,46 +2191,43 @@ namespace PatientAppointmentManager
   function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
   if(navigator.onLine===false)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
   var before=resources();
-  // Find the reset-search button by its stable toolbar relationship, not screen coordinates.
-  // HIS toolbar renders Search, Clear filters (X), Refresh as adjacent icon buttons
-  // inside the same ant-form-item-control-input-content container.
-  var allButtons=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a,input[type=button],input[type=reset]')).filter(visible);
   function cls(el){return String(el.className&&el.className.baseVal!==undefined?el.className.baseVal:el.className||'');}
-  function iconText(el){
-    var svg=el.querySelector('svg');
-    if(!svg)return '';
+  function iconShape(el){
+    var svg=el.querySelector('svg');if(!svg)return '';
     return Array.prototype.slice.call(svg.querySelectorAll('path,circle,rect,line,polyline,polygon')).map(function(p){
-      return [p.tagName,p.getAttribute('d')||'',p.getAttribute('class')||'',p.getAttribute('fill')||'',p.getAttribute('stroke')||''].join(' ');
+      return [p.tagName,p.getAttribute('d')||'',p.getAttribute('class')||''].join(' ');
     }).join(' ').toLowerCase();
   }
-  var reset=[];
-  for(var bi=0;bi<allButtons.length;bi++){
-    var candidate=allButtons[bi], parent=candidate.parentElement;
-    if(!parent||!parent.classList||!parent.classList.contains('ant-form-item-control-input-content'))continue;
-    var siblings=Array.prototype.slice.call(parent.children).filter(function(el){
-      return visible(el)&&(el.tagName==='BUTTON'||el.getAttribute('role')==='button'||el.tagName==='A');
-    });
-    var pos=siblings.indexOf(candidate);
-    if(pos<1||pos+1>=siblings.length)continue;
-    var prev=siblings[pos-1],next=siblings[pos+1];
-    var prevIcon=iconText(prev),thisIcon=iconText(candidate),nextIcon=iconText(next);
-    // The clear control is the middle icon between the search and refresh controls.
-    var searchLike=/search|magnif|\bmagnifying\b/.test(cls(prev)+' '+prevIcon) ||
-      /M.*[Ll].*\d/.test(prevIcon);
-    var refreshLike=/refresh|reload|sync/.test(cls(next)+' '+nextIcon) ||
-      (/a9|rotate|refresh/.test(nextIcon)&&nextIcon.length>20);
-    var clearLike=/close|clear|close-circle|anticon-close/.test(cls(candidate)+' '+thisIcon) ||
-      (thisIcon.length>0 && !/M21 12a9/.test(thisIcon));
-    if(searchLike&&refreshLike&&clearLike)reset.push(candidate);
+  // Identify the four-button action cluster by its layout: Search, X reset,
+  // Refresh, Download. Do not use coordinates or click until the cluster is unique.
+  var controls=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
+    return visible(el)&&el.querySelector('svg')&&el.getBoundingClientRect().width>=24&&el.getBoundingClientRect().height>=24;
+  }).map(function(el){
+    var r=el.getBoundingClientRect();return {el:el,x:r.x,y:r.y,w:r.width,h:r.height,icon:iconShape(el),cl:cls(el)};
+  }).filter(function(x){return x.w<=60&&x.h<=60;});
+  var clusters=[];
+  controls.forEach(function(a){
+    var row=controls.filter(function(b){return Math.abs(b.y-a.y)<=5&&Math.abs(b.h-a.h)<=5;})
+      .sort(function(x,y){return x.x-y.x;});
+    for(var i=0;i<=row.length-4;i++){
+      var group=row.slice(i,i+4);
+      var close=true;
+      for(var k=1;k<4;k++)if(group[k].x-group[k-1].x<25||group[k].x-group[k-1].x>65)close=false;
+      if(close&&group[0].el===a.el)clusters.push(group);
+    }
+  });
+  // Keep only a cluster whose buttons are in one parent control container.
+  clusters=clusters.filter(function(g){return g.every(function(x){return x.el.parentElement===g[0].el.parentElement;});});
+  if(clusters.length!==1){
+    var diag=controls.map(function(x,i){return {i:i,cls:x.cl.slice(0,90),icon:x.icon.slice(0,100),rect:{x:Math.round(x.x),y:Math.round(x.y),w:Math.round(x.w),h:Math.round(x.h)}};});
+    return JSON.stringify({ok:false,error:'Không xác định duy nhất cụm 4 nút Tìm kiếm, X, Làm mới, Tải xuống. Chưa bấm nút nào.',clusterCount:clusters.length,toolbarButtons:diag.slice(0,20)});
   }
-  // If icon path semantics are not sufficient, accept exactly one middle button
-  // only when it is bracketed by the recognized search and refresh controls.
-  if(reset.length!==1) {
-    var compact=allButtons.filter(function(el){return el.parentElement&&el.parentElement.classList&&el.parentElement.classList.contains('ant-form-item-control-input-content');});
-    var diag=compact.map(function(el,i){var r=el.getBoundingClientRect();return {i:i,cls:cls(el).slice(0,100),icon:iconText(el).slice(0,140),rect:{x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)}};});
-    return JSON.stringify({ok:false,error:'Tìm thấy cụm nút nhưng chưa xác minh được duy nhất nút X. Chưa bấm nút nào.',toolbarButtonCount:compact.length,toolbarButtons:diag.slice(0,12)});
-  }
-  reset[0].click();
+  var group=clusters[0], reset=group[1].el;
+  // Guard: the target must be between two neighboring icon buttons and be the
+  // second button in the four-control cluster, never a date-picker clear icon.
+  if(!reset||reset.parentElement!==group[0].el.parentElement)
+    return JSON.stringify({ok:false,error:'Không xác minh được vị trí nút X trong cụm thao tác. Chưa bấm nút nào.'});
+  reset.click();
   function labelOf(el) {
     var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];
     var p=el.parentElement;for(var i=0;p&&i<3;i++,p=p.parentElement)a.push(p.innerText);
