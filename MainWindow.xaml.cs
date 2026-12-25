@@ -2316,11 +2316,24 @@ private const string ReconcileSelect30DaysScript = @"
 (function () {
  function norm(v){return String(v||'').replace(/\\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/đ/g,'d');}
  function visible(el){if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0;}
- var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
- if(days.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút 30 Ngày trước khi chọn CT.',dayButtonMatches:days.length});
+ var exact=Array.prototype.slice.call(document.querySelectorAll('*')).filter(function(el){
+  if(!visible(el)||norm(el.innerText||el.textContent)!=='30 ngay')return false;
+  return !Array.prototype.some.call(el.children||[],function(ch){return visible(ch)&&norm(ch.innerText||ch.textContent)==='30 ngay';});
+ });
+ var candidates=[];
+ exact.forEach(function(el){
+  var n=el;
+  for(var depth=0;n&&depth<5;depth++,n=n.parentElement){
+   var cls=String(n.className||'').toLowerCase();
+   var clickable=n.tagName==='BUTTON'||n.tagName==='A'||n.getAttribute('role')==='button'||/button|radio|segment|tab/.test(cls)||typeof n.onclick==='function';
+   if(clickable&&visible(n)){if(candidates.indexOf(n)<0)candidates.push(n);break;}
+  }
+ });
+ if(candidates.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất vùng bấm 30 Ngày trước khi chọn CT.',exactTextMatches:exact.length,dayButtonMatches:candidates.length,candidates:candidates.slice(0,8).map(function(el){var r=el.getBoundingClientRect();return {tag:el.tagName,cls:String(el.className||''),text:(el.innerText||el.textContent||'').trim(),x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};}),exact:exact.slice(0,8).map(function(el){return {tag:el.tagName,cls:String(el.className||''),text:(el.innerText||el.textContent||'').trim()};})});
+ var target=candidates[0];
  var before=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
- days[0].click();
- return JSON.stringify({ok:true,resourceCountBefore:before});
+ target.click();
+ return JSON.stringify({ok:true,resourceCountBefore:before,clicked:{tag:target.tagName,cls:String(target.className||''),text:(target.innerText||target.textContent||'').trim()}});
 })()";
 
 private const string ReconcileSubmitDateFilterScript = @"
