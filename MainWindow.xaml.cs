@@ -2300,8 +2300,8 @@ namespace PatientAppointmentManager
   var rowCountBefore=beforeRows.length;
   function rowText(r){return (r.innerText||r.textContent||'').replace(/\\s+/g,' ').trim();}
   var fingerprintBefore=beforeRows.slice(0,3).concat(beforeRows.slice(-2)).map(rowText).join(' | ');
-  var rect=days[0].getBoundingClientRect();
-  return JSON.stringify({ok:true,serviceOk:true,dayClicked:false,currentValue:current,dayResourceCountBefore:dayResourceCountBefore,rowCountBefore:rowCountBefore,fingerprintBefore:fingerprintBefore,clickX:Math.round(rect.left+rect.width/2),clickY:Math.round(rect.top+rect.height/2)});
+  days[0].click();
+  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,currentValue:current,dayResourceCountBefore:dayResourceCountBefore,rowCountBefore:rowCountBefore,fingerprintBefore:fingerprintBefore});
  }
  // Ant Design renders its dropdown in a portal, outside the .ant-select root.
  var dropdowns=Array.prototype.slice.call(document.querySelectorAll('.ant-select-dropdown')).filter(function(el){return visible(el)&&!el.classList.contains('ant-select-dropdown-hidden');});
@@ -2513,24 +2513,9 @@ private const string ReconcileFreshDataCheckScript = @"
                     var selectCt=await frame.EvaluateScriptAsync(ReconcileSelectCtAndDaysScript);
                     if(!selectCt.Success||selectCt.Result==null)throw new Exception("Không thực hiện được lựa chọn CT trong HIS.");
                     selectInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(selectCt.Result));
-                    if(selectInfo.ContainsKey("serviceOk")&&Convert.ToBoolean(selectInfo["serviceOk"]))
-                    {
-                        // Use CEF native mouse input, not HTMLElement.click().
-                        // The manual user click starts HIS reload; synthetic DOM click did not.
-                        if(selectInfo.ContainsKey("clickX")&&selectInfo.ContainsKey("clickY"))
-                        {
-                            int clickX=Convert.ToInt32(selectInfo["clickX"]);
-                            int clickY=Convert.ToInt32(selectInfo["clickY"]);
-                            var host=ActiveBrowser.GetBrowser().GetHost();
-                            host.SendMouseMoveEvent(clickX,clickY,false,CefEventFlags.None);
-                            host.SendMouseClickEvent(clickX,clickY,MouseButtonType.Left,false,1,CefEventFlags.None);
-                            await Task.Delay(80,cts.Token);
-                            host.SendMouseClickEvent(clickX,clickY,MouseButtonType.Left,true,1,CefEventFlags.None);
-                            selectInfo["dayClicked"]=true;
-                            serviceVerified=true;
-                            break;
-                        }
-                    }
+                    if(selectInfo.ContainsKey("serviceOk")&&Convert.ToBoolean(selectInfo["serviceOk"])&&
+                       selectInfo.ContainsKey("dayClicked")&&Convert.ToBoolean(selectInfo["dayClicked"]))
+                    { serviceVerified=true;break; }
                     if(!selectInfo.ContainsKey("stage"))break;
                     info.Text=Convert.ToString(selectInfo["stage"])=="opened"?"Đã mở Loại dịch vụ, đang chờ popup...":"Đang xác minh HIS đã chọn CT...";
                     await Task.Delay(500,cts.Token);
@@ -2540,6 +2525,18 @@ private const string ReconcileFreshDataCheckScript = @"
                     var diagnostic=new JavaScriptSerializer(){MaxJsonLength=1024*1024}.Serialize(selectInfo??new Dictionary<string,object>());
                     throw new Exception("Không chọn được CT và kích hoạt 30 Ngày. Đã dừng để tránh lấy sai dữ liệu.\n\n"+diagnostic);
                 }
+
+                // Explicitly submit the selected CT + 30-day filters using the
+                // existing uniquely identified HIS Search icon. This is a DOM lookup,
+                // independent of browser zoom, window size, or screen coordinates.
+                info.Text="Đã chọn CT và 30 Ngày. Đang bấm Tìm kiếm để yêu cầu HIS tải lại...";
+                var submit=await frame.EvaluateScriptAsync(ReconcileSubmitDateFilterScript);
+                if(!submit.Success||submit.Result==null)throw new Exception("Không thực hiện được nút Tìm kiếm sau khi chọn 30 Ngày.");
+                var submitInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(submit.Result));
+                if(!submitInfo.ContainsKey("ok")||!Convert.ToBoolean(submitInfo["ok"]))
+                    throw new Exception("Không xác định được nút Tìm kiếm HIS sau khi chọn 30 Ngày. "+
+                        new JavaScriptSerializer().Serialize(submitInfo));
+                await Task.Delay(250,cts.Token);
 
                 // HIS tải nối tiếp: trang đầu có thể vẫn chỉ gồm các chỉ định hôm nay.
                 // Chờ request do chính thao tác 30 Ngày hoàn tất, không đòi ngày cũ xuất hiện
