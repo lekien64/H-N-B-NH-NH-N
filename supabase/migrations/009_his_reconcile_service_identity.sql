@@ -237,22 +237,18 @@ begin
             and h.service_key=lower(regexp_replace(btrim(a.service_name), '\s+', ' ', 'g'))
        ) then 'Chờ tiếp nhận' else 'Hủy tiếp nhận' end
      returning a.id,a.status
+  ), audited as (
+    insert into public.appointment_audit(organization_id,appointment_id,action,actor_user_id,note)
+    select p_organization_id,c.id,
+      case when c.status='Chờ tiếp nhận' then 'Đối soát HIS: Chờ tiếp nhận'
+           else 'Đối soát HIS: Hủy tiếp nhận' end,
+      auth.uid(),'Cập nhật trạng thái từ ảnh chụp HIS đã xác minh'
+    from changed c
+    returning appointment_id
   )
-  select count(*),count(*) filter(where status='Chờ tiếp nhận'),
-         count(*) filter(where status='Hủy tiếp nhận')
-    into v_changed,v_waiting,v_cancelled from changed;
-
-  insert into public.appointment_audit(organization_id,appointment_id,action,actor_user_id,note)
-  select p_organization_id,a.id,
-         case when a.status='Chờ tiếp nhận' then 'Đối soát HIS: Chờ tiếp nhận'
-              else 'Đối soát HIS: Hủy tiếp nhận' end,
-         auth.uid(),'Cập nhật trạng thái từ ảnh chụp HIS đã xác minh'
-    from public.appointments a
-   where a.organization_id=p_organization_id
-     and a.deleted_at is null
-     and a.updated_by=auth.uid()
-     and a.updated_at >= now() - interval '2 minutes'
-     and a.status in ('Chờ tiếp nhận','Hủy tiếp nhận');
+  select count(*),count(*) filter(where c.status='Chờ tiếp nhận'),
+         count(*) filter(where c.status='Hủy tiếp nhận')
+    into v_changed,v_waiting,v_cancelled from changed c;
 
   return jsonb_build_object('updated',v_changed,'waiting',v_waiting,'cancelled',v_cancelled);
 end;
