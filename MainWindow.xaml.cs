@@ -2270,8 +2270,9 @@ namespace PatientAppointmentManager
   var rowCountBefore=beforeRows.length;
   function rowText(r){return (r.innerText||r.textContent||'').replace(/\\s+/g,' ').trim();}
   var fingerprintBefore=beforeRows.slice(0,3).concat(beforeRows.slice(-2)).map(rowText).join(' | ');
+  window.__sohen30ClickAt=performance.now();
   days[0].click();
-  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,currentValue:current,dayResourceCountBefore:dayResourceCountBefore,rowCountBefore:rowCountBefore,fingerprintBefore:fingerprintBefore});
+  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,currentValue:current,dayResourceCountBefore:dayResourceCountBefore,rowCountBefore:rowCountBefore,fingerprintBefore:fingerprintBefore,clickAt:window.__sohen30ClickAt});
  }
  // Ant Design renders its dropdown in a portal, outside the .ant-select root.
  var dropdowns=Array.prototype.slice.call(document.querySelectorAll('.ant-select-dropdown')).filter(function(el){return visible(el)&&!el.classList.contains('ant-select-dropdown-hidden');});
@@ -2361,18 +2362,18 @@ private const string ReconcileFreshDataCheckScript = @"
 (function () {
   var resources=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');});
   var count=resources.length;
-  var lastResponseEnd=resources.reduce(function(v,x){return Math.max(v,x.responseEnd||x.startTime||0);},0);
-  var quietMs=Math.max(0,performance.now()-lastResponseEnd);
+  var after=resources.filter(function(x){return (x.startTime||0)>window.__sohen30ClickAt;});
+  var pending=after.filter(function(x){return !x.responseEnd || x.responseEnd<=0;}).length;
+  var lastResponseEnd=after.reduce(function(v,x){return Math.max(v,x.responseEnd||0);},0);
+  var quietMs=lastResponseEnd>0?Math.max(0,performance.now()-lastResponseEnd):0;
   var online=navigator.onLine!==false;
-  var text=(document.body?document.body.innerText:'').replace(/\\s+/g,' ');
-  var m=text.match(/All\\s+([\\d,]+)\\s+Rows\\s+loaded/i);
+  var text=(document.body?document.body.innerText:'').replace(/\s+/g,' ');
+  var m=text.match(/All\s+([\d,]+)\s+Rows\s+loaded/i);
   var table=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table');
   var rows=table?Array.prototype.slice.call(table.querySelectorAll('tr')).filter(function(r){return r.querySelectorAll('td').length>=13&&r.getClientRects().length>0;}):[];
   var rowCount=rows.length;
-  function rowText(r){return (r.innerText||r.textContent||'').replace(/\\s+/g,' ').trim();}
-  var fingerprint=rows.slice(0,3).concat(rows.slice(-2)).map(rowText).join(' | ');
   var loading=Array.prototype.slice.call(document.querySelectorAll('.ant-spin-spinning,[aria-busy=true],[class*=loading],[class*=Loading]')).some(function(el){var cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&el.getClientRects().length>0;});
-  return JSON.stringify({online:online,resourceCount:count,total:m?parseInt(m[1].replace(/,/g,''),10):null,rowCount:rowCount,loading:loading,quietMs:quietMs,fingerprint:fingerprint});
+  return JSON.stringify({online:online,resourceCount:count,requestCount:after.length,pendingRequests:pending,total:m?parseInt(m[1].replace(/,/g,''),10):null,rowCount:rowCount,loading:loading,quietMs:quietMs});
 })()";
 
         private const string ReconcileResetScrollScript = @"
@@ -2489,46 +2490,39 @@ private const string ReconcileFreshDataCheckScript = @"
                     throw new Exception("Không chọn được CT và kích hoạt 30 Ngày. Đã dừng để tránh lấy sai dữ liệu.\n\n"+diagnostic);
                 }
 
-                // Chờ request mới, dữ liệu bảng đổi, mạng yên và giao diện ổn định
-                // trước khi cuộn. Tránh thu thập danh sách cũ/đang tải dở.
-                int baselineRows=Convert.ToInt32(selectInfo["rowCountBefore"]);
-                int baselineResources=Convert.ToInt32(selectInfo["dayResourceCountBefore"]);
-                string baselineFingerprint=Convert.ToString(selectInfo["fingerprintBefore"]??"");
-                info.Text="Đã chọn CT và bấm 30 Ngày. Đang chờ HIS tải hoàn chỉnh...";
-                bool listReloaded=false;
-                int currentRows=baselineRows,currentResources=baselineResources;
-                string currentFingerprint=baselineFingerprint;
-                int stableReloadPolls=0,lastStableRows=-1,lastStableResources=-1;
-                string lastStableFingerprint="";
+                // Chỉ chờ request phát sinh sau click 30 Ngày hoàn tất và UI ổn định ngắn.
+                // Không yêu cầu rowCount/fingerprint đổi: trang đầu 30 ngày có thể trùng
+                // với dữ liệu đang hiển thị. Các trang tiếp theo được kích hoạt bằng cuộn.
+                info.Text="Đã chọn CT và bấm 30 Ngày. Đang chờ HIS tải đợt dữ liệu đầu...";
+                bool firstBatchReady=false;
+                int currentRows=Convert.ToInt32(selectInfo["rowCountBefore"]);
+                int currentRequests=0,stablePolls=0,lastRows=-1,lastRequests=-1;
                 for(int waitAttempt=0;waitAttempt<240;waitAttempt++)
                 {
                     cts.Token.ThrowIfCancellationRequested();
                     var fresh=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
-                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được quá trình HIS tải lại sau khi chọn 30 Ngày.");
+                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được quá trình HIS tải sau khi chọn 30 Ngày.");
                     var state=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
                     if(!Convert.ToBoolean(state["online"]))throw new Exception("HIS ngoại tuyến. Đã dừng để không dùng dữ liệu cũ.");
                     currentRows=Convert.ToInt32(state["rowCount"]);
-                    currentResources=Convert.ToInt32(state["resourceCount"]);
-                    currentFingerprint=Convert.ToString(state["fingerprint"]??"");
+                    currentRequests=Convert.ToInt32(state["requestCount"]);
+                    int pending=Convert.ToInt32(state["pendingRequests"]);
                     double quietMs=Convert.ToDouble(state["quietMs"]);
                     bool loading=Convert.ToBoolean(state["loading"]);
-                    bool changed=currentResources>baselineResources &&
-                        (currentRows!=baselineRows || !string.Equals(currentFingerprint,baselineFingerprint,StringComparison.Ordinal));
-                    bool settled=changed && !loading && quietMs>=2200;
-                    if(settled && currentRows==lastStableRows && currentResources==lastStableResources &&
-                       string.Equals(currentFingerprint,lastStableFingerprint,StringComparison.Ordinal))
-                        stableReloadPolls++;
-                    else stableReloadPolls=settled?1:0;
-                    lastStableRows=currentRows;lastStableResources=currentResources;lastStableFingerprint=currentFingerprint;
-                    info.Text="Đang chờ HIS tải hoàn chỉnh dữ liệu 30 ngày: "+currentRows+
-                        " dòng; mạng yên "+(int)quietMs+" ms... ("+(waitAttempt+1)+"/240)";
-                    if(stableReloadPolls>=4){listReloaded=true;break;}
+                    bool requestCompleted=currentRequests>0 && pending==0;
+                    bool settled=requestCompleted && !loading && quietMs>=900;
+                    if(settled && currentRows==lastRows && currentRequests==lastRequests)stablePolls++;
+                    else stablePolls=settled?1:0;
+                    lastRows=currentRows;lastRequests=currentRequests;
+                    info.Text="Đang chờ HIS tải đợt đầu 30 ngày: "+currentRows+
+                        " dòng; request mới "+currentRequests+"; chờ ổn định... ("+(waitAttempt+1)+"/240)";
+                    if(stablePolls>=3){firstBatchReady=true;break;}
                     await Task.Delay(500,cts.Token);
                 }
-                if(!listReloaded)
-                    throw new Exception("HIS chưa xác nhận tải hoàn chỉnh dữ liệu 30 Ngày. Dòng trước: "+baselineRows+
-                        ", hiện tại: "+currentRows+". Đã dừng, chưa cuộn và chưa thu thập để tránh sai danh sách.");
-                info.Text="HIS đã tải ổn định dữ liệu 30 ngày ("+currentRows+" dòng ban đầu). Bắt đầu thu thập...";
+                if(!firstBatchReady)
+                    throw new Exception("HIS chưa xác nhận hoàn tất request tải đợt đầu sau khi bấm 30 Ngày. Dòng đang hiển thị: "+currentRows+
+                        ". Đã dừng trước khi cuộn để tránh thu thập sai.");
+                info.Text="HIS đã tải xong đợt đầu ("+currentRows+" dòng). Bắt đầu cuộn để yêu cầu các đợt tiếp theo...";
                 info.Text="Đã áp dụng bộ lọc Loại dịch vụ CT và 30 ngày. Đang chuẩn bị cuộn danh sách...";
                 await Task.Delay(500,cts.Token);
                 info.Text="Đang đưa thanh cuộn về đầu danh sách...";
