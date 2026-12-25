@@ -2350,6 +2350,16 @@ private const string ReconcileFreshDataCheckScript = @"
  window.scrollTo(0,Math.min(full,y+Math.max(180,Math.floor(ht*.72))));return (window.pageYOffset||document.documentElement.scrollTop||0)>y+2;
 })()";
 
+        private const string ReconcileNudgeBottomScript = @"
+(function () {
+ var t=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=t,h=null;
+ while(n&&n!==document.body&&n!==document.documentElement){var st=getComputedStyle(n);if(/(auto|scroll)/.test(st.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
+ var target=h||document.scrollingElement||document.documentElement;
+ try{target.scrollTop=target.scrollHeight;target.dispatchEvent(new Event('scroll',{bubbles:true}));}catch(e){}
+ try{var el=h||document;el.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:Math.max(500,(h?h.clientHeight:window.innerHeight)*1.5)}));}catch(e){}
+ return JSON.stringify({top:target.scrollTop,full:target.scrollHeight});
+})()";
+
         private async void ReconcileHospitalList_Click(object sender, RoutedEventArgs e)
         {
             if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
@@ -2446,7 +2456,7 @@ private const string ReconcileFreshDataCheckScript = @"
 
                 var serializer=new JavaScriptSerializer();
                 var collected=new Dictionary<string,Dictionary<string,object>>(StringComparer.OrdinalIgnoreCase);
-                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;double lastBottomHeight=-1;int lastBottomRows=-1;int lastBottomResources=-1;
+                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;double lastBottomHeight=-1;int lastBottomRows=-1;int lastCollected=-1;int lastFooterTotal=-1;
                 while(passes<240)
                 {
                     cts.Token.ThrowIfCancellationRequested();
@@ -2467,19 +2477,19 @@ private const string ReconcileFreshDataCheckScript = @"
                     var meta=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(mr.Result));
                     passes++;
                     int domRows=meta.ContainsKey("rowCount")?Convert.ToInt32(meta["rowCount"]):0;
-                    int resources=meta.ContainsKey("resourceCount")?Convert.ToInt32(meta["resourceCount"]):0;
-                    bool loading=meta.ContainsKey("loading")&&Convert.ToBoolean(meta["loading"]);
-                    info.Text="Đang cuộn và thu thập danh sách HIS: "+collected.Count+" dòng.\\nĐang chờ dữ liệu tải nối tiếp ổn định...";
+                    int footerTotal=meta.ContainsKey("total")&&meta["total"]!=null?Convert.ToInt32(meta["total"]):-1;
                     double full=meta.ContainsKey("full")?Convert.ToDouble(meta["full"]):0;
                     bool atBottom=meta.ContainsKey("atBottom")&&Convert.ToBoolean(meta["atBottom"]);
+                    info.Text="Đang cuộn và thu thập danh sách HIS: "+collected.Count+" dòng.\nĐang kích hoạt tải nối tiếp...";
                     if(atBottom)
                     {
-                        bool unchanged=stableBottomPasses>0&&Math.Abs(full-lastBottomHeight)<=2&&domRows==lastBottomRows&&resources==lastBottomResources&&!loading;
-                        stableBottomPasses=unchanged?stableBottomPasses+1:(!loading?1:0);
-                        lastBottomHeight=full;lastBottomRows=domRows;lastBottomResources=resources;
-                        // Infinite-scroll HIS can append rows after the viewport first reaches the bottom.
-                        // Require a sustained quiet period with unchanged DOM, height and XHR count.
-                        if(stableBottomPasses>=6){reachedBottom=true;break;}
+                        bool unchanged=stableBottomPasses>0&&Math.Abs(full-lastBottomHeight)<=2&&domRows==lastBottomRows&&collected.Count==lastCollected&&footerTotal==lastFooterTotal;
+                        stableBottomPasses=unchanged?stableBottomPasses+1:0;
+                        lastBottomHeight=full;lastBottomRows=domRows;lastCollected=collected.Count;lastFooterTotal=footerTotal;
+                        if(stableBottomPasses>=5){reachedBottom=true;break;}
+                        // Critical: reaching the current bottom is not completion.
+                        // Nudge the scroll container so HIS's infinite-scroll handler requests the next page.
+                        await frame.EvaluateScriptAsync(ReconcileNudgeBottomScript);
                         await Task.Delay(1000,cts.Token);
                         continue;
                     }
