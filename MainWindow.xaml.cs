@@ -1489,7 +1489,7 @@ namespace PatientAppointmentManager
                 // bảng đang tải dở và tạm thời mới có một dòng.
                 if (_singlePatientStablePolls < 2) return;
 
-                var appointment = Database.FindActiveAppointment(patient, receipt, _selectedCloudOrganizationId);
+                var appointment = Database.FindActiveAppointment(patient, GetScanValue(data, "serviceName"), _selectedCloudOrganizationId);
                 if (appointment == null) return;
 
                 var row = new HospitalScanRow
@@ -2677,7 +2677,7 @@ private const string ReconcileFreshDataCheckScript = @"
                         PatientName=GetScanValue(d,"patientName"),Age=GetScanValue(d,"age"),Department=GetScanValue(d,"department"),
                         InjectionStatus=DetectInjectionStatus(GetScanValue(d,"serviceName")),OrderedAt=GetScanValue(d,"orderedAt"),
                         ServiceName=GetScanValue(d,"serviceName"),Room=GetScanValue(d,"room") };
-                    if(match!=null){row.Status=match.Status=="Đã hẹn"?"ĐÃ CÓ LỊCH":"ĐÃ TRẢ HẸN";row.ExistingAppointmentId=match.Id;row.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy");row.ExistingShift=match.Shift;}
+                    if(match!=null){row.Status=match.Status=="Chờ tiếp nhận"?"ĐÃ CÓ LỊCH":(match.Status=="Hủy tiếp nhận"?"HỦY TIẾP NHẬN":"ĐÃ TRẢ HẸN");row.ExistingAppointmentId=match.Id;row.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy");row.ExistingShift=match.Shift;}
                     else row.Status="CHƯA CÓ LỊCH";
                     results.Add(row);
                 }
