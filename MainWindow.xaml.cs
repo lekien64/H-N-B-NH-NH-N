@@ -2672,7 +2672,7 @@ private const string ReconcileFreshDataCheckScript = @"
                 foreach(var d in collected.Values)
                 {
                     string receipt=GetScanValue(d,"receiptCode"),patient=GetScanValue(d,"patientCode");
-                    var match=Database.FindLatestAppointment(patient,receipt,_selectedCloudOrganizationId);
+                    var match=Database.FindLatestAppointment(patient,GetScanValue(d,"serviceName"),_selectedCloudOrganizationId);
                     var row=new HospitalScanRow { RowNumber=++number,ReceiptCode=receipt,PatientCode=patient,
                         PatientName=GetScanValue(d,"patientName"),Age=GetScanValue(d,"age"),Department=GetScanValue(d,"department"),
                         InjectionStatus=DetectInjectionStatus(GetScanValue(d,"serviceName")),OrderedAt=GetScanValue(d,"orderedAt"),
@@ -2740,7 +2740,7 @@ private const string ReconcileFreshDataCheckScript = @"
                     string receipt = GetScanValue(d, "receiptCode");
                     string patient = GetScanValue(d, "patientCode");
                     if (string.IsNullOrWhiteSpace(receipt) || string.IsNullOrWhiteSpace(patient)) continue;
-                    var match = Database.FindLatestAppointment(patient, receipt, _selectedCloudOrganizationId);
+                    var match = Database.FindLatestAppointment(patient, GetScanValue(d,"serviceName"), _selectedCloudOrganizationId);
                     var r = new HospitalScanRow { ReceiptCode=receipt, PatientCode=patient,
                         PatientName=GetScanValue(d,"patientName"), Age=GetScanValue(d,"age"), Department=GetScanValue(d,"department"),
                         InjectionStatus=DetectInjectionStatus(GetScanValue(d,"serviceName")), OrderedAt=GetScanValue(d,"orderedAt"), ServiceName=GetScanValue(d,"serviceName"), Room=GetScanValue(d,"room") };
@@ -2768,7 +2768,7 @@ private const string ReconcileFreshDataCheckScript = @"
                     // Nếu chưa có lịch hoặc lịch cũ đã trả hẹn, giữ nguyên cửa sổ kết quả
                     // như các phiên bản trước để người dùng tiếp tục thao tác theo quy trình cũ.
                     var activeAppointment = Database.FindActiveAppointment(
-                        duplicate.PatientCode, duplicate.ReceiptCode, _selectedCloudOrganizationId);
+                        duplicate.PatientCode, duplicate.ServiceName, _selectedCloudOrganizationId);
 
                     if (activeAppointment != null)
                     {
@@ -2836,7 +2836,7 @@ private const string ReconcileFreshDataCheckScript = @"
                 var selected=grid.SelectedItem as HospitalScanRow ?? (rows.Count == 1 ? rows[0] : null);
                 if(selected==null || selected.ExistingAppointmentId<=0 || selected.Status=="ĐÃ TRẢ HẸN") { ShowAppMessage(window,"Chỉ bệnh nhân đang có lịch hẹn mới được đổi lịch."); return; }
                 if (await ChangeAppointmentFromScan(selected, window)) {
-                    var updated=Database.FindActiveAppointment(selected.PatientCode,selected.ReceiptCode,_selectedCloudOrganizationId);
+                    var updated=Database.FindActiveAppointment(selected.PatientCode,selected.ServiceName,_selectedCloudOrganizationId);
                     if(updated!=null){selected.ExistingAppointmentDate=updated.AppointmentDate.ToString("dd/MM/yyyy");selected.ExistingShift=updated.Shift;}
                     LoadAppointments(); window.Close();
                 }
@@ -2960,11 +2960,11 @@ private const string ReconcileFreshDataCheckScript = @"
                             PatientCode=row.PatientCode, PatientName=row.PatientName, Department=row.Department,
                             ExamCode=row.ReceiptCode, ServiceName=row.ServiceName, InjectionStatus=row.InjectionStatus,
                             AppointmentDate=date.SelectedDate.Value.Date, Shift=Convert.ToString(shift.SelectedItem),
-                            Status="Đã hẹn", CreatedAt=DateTime.Now
+                            Status="Chờ tiếp nhận", CreatedAt=DateTime.Now
                         });
                         if(result.IsDuplicate)
                         {
-                            ShowAppMessage(dialog,"Lịch đã tồn tại trên máy chủ với cùng Mã BN và Số phiếu chỉ định. Không tạo lịch trùng.");
+                            ShowAppMessage(dialog,"Lịch đã tồn tại trên máy chủ với cùng Mã BN và Tên dịch vụ. Không tạo lịch trùng.");
                             return;
                         }
                     }
@@ -3370,7 +3370,8 @@ private const string ReconcileFreshDataCheckScript = @"
             var row = e.Row.DataContext as DataRowView;
             if (row == null) return;
             bool returned = Convert.ToString(row["Trạng thái"]) == "Đã trả hẹn";
-            e.Row.Foreground = returned ? System.Windows.Media.Brushes.Gray : System.Windows.Media.Brushes.DarkSlateGray;
+            bool cancelled = Convert.ToString(row["Trạng thái"]) == "Hủy tiếp nhận";
+            e.Row.Foreground = (returned || cancelled) ? System.Windows.Media.Brushes.Gray : System.Windows.Media.Brushes.DarkSlateGray;
             e.Row.Opacity = returned ? 0.72 : 1.0;
             // Không đặt Background/BorderBrush cục bộ ở đây: các DataTrigger của CellStyle
             // cần được quyền tô nền và viền cho hai cột trạng thái.
@@ -3381,7 +3382,7 @@ private const string ReconcileFreshDataCheckScript = @"
                     text.TextDecorations = returned ? TextDecorations.Strikethrough : null;
                 string header = cell.Column == null ? "" : Convert.ToString(cell.Column.Header);
                 if (header != "Buổi" && header != "Tiêm thuốc cản quang")
-                    cell.Foreground = returned ? System.Windows.Media.Brushes.Gray : System.Windows.Media.Brushes.DarkSlateGray;
+                    cell.Foreground = (returned || cancelled) ? System.Windows.Media.Brushes.Gray : System.Windows.Media.Brushes.DarkSlateGray;
             }
         }
 
@@ -3441,7 +3442,7 @@ private const string ReconcileFreshDataCheckScript = @"
                     injectionFilter,
                     _selectedCloudOrganizationId);
 
-                int totalCount = visibleData.Rows.Count;
+                int totalCount = visibleData.Rows.Cast<DataRow>().Count(row => Convert.ToString(row["Trạng thái"]) != "Hủy tiếp nhận");
                 int totalInjectionCount = 0;
                 int totalNoInjectionCount = 0;
                 int totalInjectionMorning = 0;
@@ -3451,6 +3452,7 @@ private const string ReconcileFreshDataCheckScript = @"
 
                 foreach (DataRow row in visibleData.Rows)
                 {
+                    if (Convert.ToString(row["Trạng thái"]) == "Hủy tiếp nhận") continue;
                     string category = GetInjectionCategory(row);
                     string rowShift = row.Table.Columns.Contains("Buổi")
                         ? Convert.ToString(row["Buổi"]).Trim()
