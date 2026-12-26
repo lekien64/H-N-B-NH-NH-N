@@ -2183,6 +2183,547 @@ namespace PatientAppointmentManager
             dialog.ShowDialog();
         }
 
+        private const string ReconcilePrepareHisScript = @"
+(function () {
+  function norm(v) { return (v || '').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d'); }
+  function visible(el) { if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0; }
+  function resources(){return performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;}
+  if(navigator.onLine===false)return JSON.stringify({ok:false,error:'Máy đang báo ngoại tuyến. Không sử dụng dữ liệu HIS đang hiển thị.'});
+  var before=resources();
+  function cls(el){return String(el.className&&el.className.baseVal!==undefined?el.className.baseVal:el.className||'');}
+  function iconShape(el){
+    var svg=el.querySelector('svg');if(!svg)return '';
+    return Array.prototype.slice.call(svg.querySelectorAll('path,circle,rect,line,polyline,polygon')).map(function(p){
+      return [p.tagName,p.getAttribute('d')||'',p.getAttribute('class')||''].join(' ');
+    }).join(' ').toLowerCase();
+  }
+  // Identify the four-button action cluster by its layout: Search, X reset,
+  // Refresh, Download. Do not use coordinates or click until the cluster is unique.
+  var controls=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
+    return visible(el)&&el.querySelector('svg')&&el.getBoundingClientRect().width>=24&&el.getBoundingClientRect().height>=24;
+  }).map(function(el){
+    var r=el.getBoundingClientRect();return {el:el,x:r.x,y:r.y,w:r.width,h:r.height,icon:iconShape(el),cl:cls(el)};
+  }).filter(function(x){return x.w<=60&&x.h<=60;});
+  // Identify each toolbar action by its SVG geometry, not coordinates or parent wrappers.
+  function compact(v){return String(v||'').toLowerCase().replace(/\\s+/g,'');}
+  function hasShape(x,token){return compact(x.icon).indexOf(token)>=0;}
+  var searches=controls.filter(function(x){return hasShape(x,'m909.6')&&hasShape(x,'854.5');});
+  var resets=controls.filter(function(x){return hasShape(x,'m512')&&hasShape(x,'64c247');});
+  var refreshes=controls.filter(function(x){return hasShape(x,'m21')&&hasShape(x,'12a9');});
+  var downloads=controls.filter(function(x){return hasShape(x,'m505.7')&&hasShape(x,'661a8');});
+  if(searches.length!==1||resets.length!==1||refreshes.length!==1||downloads.length!==1){
+    return JSON.stringify({ok:false,error:'Không xác định duy nhất các biểu tượng Tìm kiếm, X, Làm mới, Tải xuống. Chưa bấm nút nào.',matches:{search:searches.length,reset:resets.length,refresh:refreshes.length,download:downloads.length}});
+  }
+  var search=searches[0],resetInfo=resets[0],refresh=refreshes[0],download=downloads[0];
+  var sameRow=[search,resetInfo,refresh,download].every(function(x){return Math.abs(x.y-search.y)<=5&&Math.abs(x.h-search.h)<=5;});
+  var ordered=search.x<resetInfo.x&&resetInfo.x<refresh.x&&refresh.x<download.x;
+  var gaps=[resetInfo.x-search.x,refresh.x-resetInfo.x,download.x-refresh.x];
+  if(!sameRow||!ordered||gaps.some(function(g){return g<20||g>100;}))
+    return JSON.stringify({ok:false,error:'Đã nhận diện biểu tượng nhưng chúng không tạo thành một dãy thao tác cùng hàng đúng thứ tự. Chưa bấm nút nào.',sameRow:sameRow,ordered:ordered,gaps:gaps});
+  var reset=resetInfo.el;
+  reset.click();
+  // The HIS form is React-controlled; let its state update before verifying values in C#.
+  function labelOf(el) {
+    var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];
+    var p=el.parentElement;for(var i=0;p&&i<3;i++,p=p.parentElement)a.push(p.innerText);
+    return norm(a.join(' '));
+  }
+  var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
+  var receipt=inputs.filter(function(el){return /so phieu/.test(labelOf(el));});
+  var names=inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));});
+  var codes=inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));});
+  if(receipt.length!==1||names.length!==1||codes.length!==1)
+    return JSON.stringify({ok:false,error:'Không xác định đủ ba ô tìm kiếm sau khi bấm X.',receiptMatches:receipt.length,nameMatches:names.length,codeMatches:codes.length});
+  // Do not fail on the immediate value: Ant/React may update controlled inputs on the next render.
+  return JSON.stringify({ok:true,resetClicked:true,resourceCountBefore:before});
+})()";
+
+        private const string ReconcileSelectCtAndDaysScript = @"
+(function () {
+ function norm(v){return (v||'').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
+ function visible(el){if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0;}
+ function info(el){var r=el.getBoundingClientRect();return {tag:el.tagName,cls:String(el.className||''),text:(el.innerText||el.textContent||'').trim().slice(0,80),x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};}
+ var placeholders=Array.prototype.slice.call(document.querySelectorAll('.ant-select-selection-placeholder')).filter(function(el){return visible(el)&&norm(el.textContent)==='loai dich vu';});
+ var roots=placeholders.map(function(el){return el.closest('.ant-select');}).filter(function(el,i,arr){return el&&visible(el)&&arr.indexOf(el)===i;});
+ // Once CT has been selected, Ant Design removes the placeholder. In that state
+ // identify the same select by its selected value instead of requiring placeholder.
+ if(roots.length===0){
+  roots=Array.prototype.slice.call(document.querySelectorAll('.ant-select')).filter(function(el){
+   if(!visible(el))return false;
+   var item=el.querySelector('.ant-select-selection-item');
+   return item&&norm(item.textContent||item.getAttribute('title')||'')==='ct';
+  });
+ }
+ if(roots.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất bộ lọc Loại dịch vụ (placeholder hoặc giá trị CT đã chọn).',placeholderMatches:placeholders.length,serviceRoots:roots.length,selectedCtRoots:Array.prototype.slice.call(document.querySelectorAll('.ant-select')).filter(function(el){var item=el.querySelector('.ant-select-selection-item');return visible(el)&&item&&norm(item.textContent||item.getAttribute('title')||'')==='ct';}).length});
+ var root=roots[0];
+ function currentValue(){var selected=root.querySelector('.ant-select-selection-item');if(selected)return norm(selected.textContent||selected.getAttribute('title')||'');var ph=root.querySelector('.ant-select-selection-placeholder');return norm(ph?ph.textContent:root.textContent);}
+ var current=currentValue();
+ if(current==='ct'){
+  var days=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='30 ngay';});
+  if(days.length!==1)return JSON.stringify({ok:false,error:'Đã chọn CT nhưng không xác định duy nhất nút 30 Ngày.',dayButtonMatches:days.length,currentValue:current});
+  // Install temporary fetch/XHR instrumentation before the preset click.
+  // The HIS uses lazy loading, so the first page may contain only today's rows.
+  // Network completion, not old dates in the first viewport, gates the initial scroll.
+  // Keep the same object for the lifetime of the page. The fetch/XHR wrappers
+  // close over this object on the first run; replacing it on later reconciliations
+  // would leave the wrappers updating an obsolete object and the new counters at 0.
+  var net=window.__sohen30Net;
+  if(!net)net={started:0,finished:0,failed:0,pending:0,lastUrl:'',lastStatus:0};
+  net.started=0;net.finished=0;net.failed=0;net.pending=0;net.lastUrl='';net.lastStatus=0;
+  window.__sohen30Net=net;
+  if(!window.__sohen30FetchWrapped&&typeof window.fetch==='function'){
+   var originalFetch=window.fetch;
+   window.fetch=function(){
+    net.started++;net.pending++;
+    try{
+     return originalFetch.apply(this,arguments).then(function(response){
+      net.finished++;net.pending=Math.max(0,net.pending-1);net.lastStatus=response.status;
+      try{net.lastUrl=String(response.url||'').slice(0,240);}catch(e){}
+      return response;
+     },function(error){net.failed++;net.pending=Math.max(0,net.pending-1);throw error;});
+    }catch(error){net.failed++;net.pending=Math.max(0,net.pending-1);throw error;}
+   };
+   window.__sohen30FetchWrapped=true;
+  }
+  if(!window.__sohen30XhrWrapped&&window.XMLHttpRequest){
+   var originalOpen=XMLHttpRequest.prototype.open,originalSend=XMLHttpRequest.prototype.send;
+   XMLHttpRequest.prototype.open=function(method,url){this.__sohen30Url=String(url||'');return originalOpen.apply(this,arguments);};
+   XMLHttpRequest.prototype.send=function(){
+    var xhr=this,done=false;net.started++;net.pending++;
+    function finish(){if(done)return;done=true;net.pending=Math.max(0,net.pending-1);if(xhr.status>=200&&xhr.status<400)net.finished++;else net.failed++;net.lastStatus=xhr.status||0;net.lastUrl=(xhr.__sohen30Url||'').slice(0,240);}
+    xhr.addEventListener('loadend',finish);
+    return originalSend.apply(this,arguments);
+   };
+   window.__sohen30XhrWrapped=true;
+  }
+  // Snapshot the current list immediately before clicking 30 Ngày.
+  // HIS reloads automatically after this click.
+  var dayResourceCountBefore=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
+  var tableBefore=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table');
+  var beforeRows=tableBefore?Array.prototype.slice.call(tableBefore.querySelectorAll('tr')).filter(function(r){return r.querySelectorAll('td').length>=13&&r.getClientRects().length>0;}):[];
+  var rowCountBefore=beforeRows.length;
+  function rowText(r){return (r.innerText||r.textContent||'').replace(/\\s+/g,' ').trim();}
+  var fingerprintBefore=beforeRows.slice(0,3).concat(beforeRows.slice(-2)).map(rowText).join(' | ');
+  days[0].click();
+  return JSON.stringify({ok:true,serviceOk:true,dayClicked:true,currentValue:current,dayResourceCountBefore:dayResourceCountBefore,rowCountBefore:rowCountBefore,fingerprintBefore:fingerprintBefore});
+ }
+ // Ant Design renders its dropdown in a portal, outside the .ant-select root.
+ var dropdowns=Array.prototype.slice.call(document.querySelectorAll('.ant-select-dropdown')).filter(function(el){return visible(el)&&!el.classList.contains('ant-select-dropdown-hidden');});
+ var expanded=root.getAttribute('aria-expanded')==='true'||!!root.querySelector('[aria-expanded=true]');
+ if(dropdowns.length){
+  var scope=dropdowns[dropdowns.length-1];
+  // Count real option rows only. The previous selector counted both each option's
+  // content span and its role=option wrapper, producing duplicate CT matches.
+  var options=Array.prototype.slice.call(scope.querySelectorAll('.ant-select-item-option')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='ct';});
+  if(!options.length){
+   options=Array.prototype.slice.call(scope.querySelectorAll('[role=option]')).filter(function(el){return visible(el)&&norm(el.innerText||el.textContent)==='ct'&&!el.querySelector('.ant-select-item-option');});
+  }
+  options=options.filter(function(el,i,arr){var r=el.getBoundingClientRect();return arr.findIndex(function(other){var q=other.getBoundingClientRect();return Math.abs(r.top-q.top)<2&&Math.abs(r.left-q.left)<2&&Math.abs(r.width-q.width)<2&&Math.abs(r.height-q.height)<2;})===i;});
+  if(!options.length)return JSON.stringify({ok:false,error:'Popup Loại dịch vụ đã mở nhưng không tìm thấy mục CT.',visibleDropdowns:dropdowns.length,ctOptionMatches:0,optionTexts:Array.prototype.slice.call(scope.querySelectorAll('.ant-select-item-option')).filter(visible).slice(0,25).map(function(el){return (el.innerText||el.textContent||'').trim();})});
+  // The visible HIS menu contains one CT row; if Ant Design exposes duplicate
+  // virtual rows, choose the topmost visible CT row and verify the selected value next pass.
+  options.sort(function(x,y){return x.getBoundingClientRect().top-y.getBoundingClientRect().top;});
+  options[0].click();
+  return JSON.stringify({ok:false,stage:'verify',currentValue:currentValue()});
+ }
+ if(expanded||root.classList.contains('ant-select-open'))
+  return JSON.stringify({ok:false,stage:'waitPopup',currentValue:current,expanded:expanded,dropdownCount:dropdowns.length,rootClass:String(root.className||''),inputExpanded:(root.querySelector('input')||{}).getAttribute?root.querySelector('input').getAttribute('aria-expanded'):null});
+ var trigger=root.querySelector('.ant-select-selector');
+ if(!trigger)return JSON.stringify({ok:false,error:'Tìm thấy bộ lọc Loại dịch vụ nhưng không có vùng bấm mở.',root:info(root)});
+ // rc-select opens on mousedown; HTMLElement.click() alone does not reliably open it.
+ var down=new MouseEvent('mousedown',{bubbles:true,cancelable:true,view:window,button:0});
+ trigger.dispatchEvent(down);
+ trigger.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,view:window,button:0}));
+ return JSON.stringify({ok:false,stage:'opened',currentValue:current,rootClass:String(root.className||''),inputExpanded:(root.querySelector('input')||{}).getAttribute?root.querySelector('input').getAttribute('aria-expanded'):null});
+})()";
+
+                private const string ReconcileVerifyResetScript = @"
+(function () {
+ function norm(v){return (v||'').replace(/\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');}
+ function visible(el){if(!el)return false;var s=getComputedStyle(el);return s.display!=='none'&&s.visibility!=='hidden'&&el.getClientRects().length>0;}
+ function labelOf(el){var a=[el.getAttribute('placeholder'),el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('name')];var p=el.parentElement;for(var i=0;p&&i<3;i++,p=p.parentElement)a.push(p.innerText);return norm(a.join(' '));}
+ var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);
+ var receipt=inputs.filter(function(el){return /so phieu/.test(labelOf(el));});
+ var names=inputs.filter(function(el){return /ten benh nhan|ten bn/.test(labelOf(el));});
+ var codes=inputs.filter(function(el){return /ma benh nhan|ma bn/.test(labelOf(el));});
+ return JSON.stringify({receiptMatches:receipt.length,nameMatches:names.length,codeMatches:codes.length,
+  receiptValue:receipt.length?receipt[0].value:null,nameValue:names.length?names[0].value:null,codeValue:codes.length?codes[0].value:null,
+  receiptEmpty:receipt.length===1&&!receipt[0].value,nameEmpty:names.length===1&&!names[0].value,codeEmpty:codes.length===1&&!codes[0].value});
+})()";
+
+private const string ReconcileSelect30DaysScript = @"
+(function () {
+ function norm(v){return String(v||'').replace(/\\s+/g,' ').trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/đ/g,'d');}
+ function visible(el){if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0;}
+ var exact=Array.prototype.slice.call(document.querySelectorAll('*')).filter(function(el){
+  if(!visible(el)||norm(el.innerText||el.textContent)!=='30 ngay')return false;
+  return !Array.prototype.some.call(el.children||[],function(ch){return visible(ch)&&norm(ch.innerText||ch.textContent)==='30 ngay';});
+ });
+ var candidates=[];
+ exact.forEach(function(el){
+  var n=el;
+  for(var depth=0;n&&depth<5;depth++,n=n.parentElement){
+   var cls=String(n.className||'').toLowerCase();
+   var clickable=n.tagName==='BUTTON'||n.tagName==='A'||n.getAttribute('role')==='button'||/button|radio|segment|tab/.test(cls)||typeof n.onclick==='function';
+   if(clickable&&visible(n)){if(candidates.indexOf(n)<0)candidates.push(n);break;}
+  }
+ });
+ if(candidates.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất vùng bấm 30 Ngày trước khi chọn CT.',exactTextMatches:exact.length,dayButtonMatches:candidates.length,candidates:candidates.slice(0,8).map(function(el){var r=el.getBoundingClientRect();return {tag:el.tagName,cls:String(el.className||''),text:(el.innerText||el.textContent||'').trim(),x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};}),exact:exact.slice(0,8).map(function(el){return {tag:el.tagName,cls:String(el.className||''),text:(el.innerText||el.textContent||'').trim()};})});
+ var target=candidates[0];
+ var before=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
+ target.click();
+ return JSON.stringify({ok:true,resourceCountBefore:before,clicked:{tag:target.tagName,cls:String(target.className||''),text:(target.innerText||target.textContent||'').trim()}});
+})()";
+
+private const string ReconcileSubmitDateFilterScript = @"
+(function () {
+ function visible(el){if(!el)return false;var st=getComputedStyle(el);return st.display!=='none'&&st.visibility!=='hidden'&&el.getClientRects().length>0;}
+ function compact(v){return String(v||'').toLowerCase().replace(/\\s+/g,'');}
+ function iconShape(el){var svg=el.querySelector('svg');if(!svg)return '';return Array.prototype.slice.call(svg.querySelectorAll('path,circle,rect,line,polyline,polygon')).map(function(p){return [p.tagName,p.getAttribute('d')||'',p.getAttribute('class')||''].join(' ');}).join(' ').toLowerCase();}
+ var controls=Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(function(el){
+  if(!visible(el)||!el.querySelector('svg'))return false;
+  var r=el.getBoundingClientRect();return r.width>=24&&r.width<=60&&r.height>=24&&r.height<=60;
+ });
+ var searches=controls.filter(function(el){var shape=compact(iconShape(el));return shape.indexOf('m909.6')>=0&&shape.indexOf('854.5')>=0;});
+ if(searches.length!==1)return JSON.stringify({ok:false,error:'Không xác định duy nhất nút Tìm kiếm HIS sau khi chọn 30 Ngày.',searchButtonMatches:searches.length,buttons:controls.map(function(el){return {text:(el.innerText||el.textContent||'').trim(),icon:iconShape(el).slice(0,180)};})});
+ var before=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
+ searches[0].click();
+ return JSON.stringify({ok:true,resourceCountBefore:before});
+})()";
+
+private const string ReconcileFreshDataCheckScript = @"
+(function () {
+  var online=navigator.onLine!==false;
+  var text=(document.body?document.body.innerText:'').replace(/\s+/g,' ');
+  var m=text.match(/All\s+([\d,]+)\s+Rows\s+loaded/i);
+  var table=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table');
+  var rows=table?Array.prototype.slice.call(table.querySelectorAll('tr')).filter(function(r){return r.querySelectorAll('td').length>=13&&r.getClientRects().length>0;}):[];
+  var rowCount=rows.length;
+  var today=new Date();today.setHours(0,0,0,0);
+  var olderDateCount=0,datedRowCount=0,dateSamples=[];
+  rows.forEach(function(r){
+    var cells=r.querySelectorAll('td');
+    var value=cells.length>7?(cells[7].innerText||cells[7].textContent||''):'';
+    var match=value.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if(!match)return;
+    var d=new Date(parseInt(match[3],10),parseInt(match[2],10)-1,parseInt(match[1],10));
+    if(isNaN(d.getTime()))return;
+    datedRowCount++;
+    if(d<today)olderDateCount++;
+    if(dateSamples.length<5)dateSamples.push(value.trim());
+  });
+  var loading=Array.prototype.slice.call(document.querySelectorAll('.ant-spin-spinning,[aria-busy=true],[class*=loading],[class*=Loading]')).some(function(el){var cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&el.getClientRects().length>0;});
+  return JSON.stringify({online:online,total:m?parseInt(m[1].replace(/,/g,''),10):null,rowCount:rowCount,datedRowCount:datedRowCount,olderDateCount:olderDateCount,loading:loading,dateSamples:dateSamples});
+})()";
+
+        private const string ReconcileResetScrollScript = @"
+(function () {
+ var table=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=table,h=null;
+ while(n&&n!==document.body&&n!==document.documentElement){var s=getComputedStyle(n);if(/(auto|scroll)/.test(s.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
+ if(h){h.scrollTop=0;h.dispatchEvent(new Event('scroll',{bubbles:true}));return 'element';}
+ window.scrollTo(0,0);return 'window';
+})()";
+
+        private const string ReconcileScrollScript = @"
+(function () {
+ var t=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=t,h=null;
+ while(n&&n!==document.body&&n!==document.documentElement){var st=getComputedStyle(n);if(/(auto|scroll)/.test(st.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
+ var text=(document.body?document.body.innerText:'').replace(/\s+/g,' ');
+ var m=text.match(/All\s+([\d,]+)\s+Rows\s+loaded/i),total=m?parseInt(m[1].replace(/,/g,''),10):null;
+ var top,height,full,kind;
+ if(h){top=h.scrollTop;height=h.clientHeight;full=h.scrollHeight;kind='element';}
+ else{top=window.pageYOffset||document.documentElement.scrollTop||0;height=window.innerHeight||document.documentElement.clientHeight;full=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);kind='window';}
+ var rowCount=t?Array.prototype.slice.call(t.querySelectorAll('tr')).filter(function(r){return r.querySelectorAll('td').length>=13&&r.getClientRects().length>0;}).length:0;
+ var loading=Array.prototype.slice.call(document.querySelectorAll('.ant-spin-spinning,[aria-busy=true],[class*=loading],[class*=Loading]')).some(function(el){var cs=getComputedStyle(el);return cs.display!=='none'&&cs.visibility!=='hidden'&&el.getClientRects().length>0;});
+ var resourceCount=performance.getEntriesByType('resource').filter(function(x){return /fetch|xmlhttprequest/i.test(x.initiatorType||'');}).length;
+ return JSON.stringify({total:total,top:top,height:height,full:full,kind:kind,rowCount:rowCount,loading:loading,resourceCount:resourceCount,atBottom:top+height>=full-8});
+})()";
+
+        private const string ReconcileAdvanceScript = @"
+(function () {
+ var t=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=t,h=null;
+ while(n&&n!==document.body&&n!==document.documentElement){var s=getComputedStyle(n);if(/(auto|scroll)/.test(s.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
+ if(h){var b=h.scrollTop;h.scrollTop=Math.min(h.scrollHeight,b+Math.max(180,Math.floor(h.clientHeight*.72)));h.dispatchEvent(new Event('scroll',{bubbles:true}));return h.scrollTop>b+2;}
+ var y=window.pageYOffset||document.documentElement.scrollTop||0,ht=window.innerHeight||document.documentElement.clientHeight,full=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);
+ window.scrollTo(0,Math.min(full,y+Math.max(180,Math.floor(ht*.72))));return (window.pageYOffset||document.documentElement.scrollTop||0)>y+2;
+})()";
+
+        private const string ReconcileNudgeBottomScript = @"
+(function () {
+ var t=document.querySelector('table._st-table_gefxy_208')||document.querySelector('table'),n=t,h=null;
+ while(n&&n!==document.body&&n!==document.documentElement){var st=getComputedStyle(n);if(/(auto|scroll)/.test(st.overflowY)&&n.scrollHeight>n.clientHeight+4){h=n;break;}n=n.parentElement;}
+ var target=h||document.scrollingElement||document.documentElement;
+ try{target.scrollTop=target.scrollHeight;target.dispatchEvent(new Event('scroll',{bubbles:true}));}catch(e){}
+ try{var el=h||document;el.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:Math.max(500,(h?h.clientHeight:window.innerHeight)*1.5)}));}catch(e){}
+ return JSON.stringify({top:target.scrollTop,full:target.scrollHeight});
+})()";
+
+        private async void ReconcileHospitalList_Click(object sender, RoutedEventArgs e)
+        {
+            if (ActiveBrowser == null || !ActiveBrowser.IsBrowserInitialized)
+            { ShowAppMessage("Trình duyệt bệnh viện chưa sẵn sàng.", "Đối soát"); return; }
+
+            var cts=new CancellationTokenSource();
+            var dlg=new Window { Title="Đang tải danh sách CT 30 Ngày",Width=390,Height=165,
+                WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this,ResizeMode=ResizeMode.NoResize,
+                ShowInTaskbar=false,WindowStyle=WindowStyle.ToolWindow };
+            var info=new TextBlock { Text="Đang chuẩn bị...",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,12) };
+            var bar=new ProgressBar { Height=16,IsIndeterminate=true,Margin=new Thickness(0,0,0,12) };
+            var cancel=new Button { Content="Hủy tải",Width=110,Height=30,HorizontalAlignment=HorizontalAlignment.Right };
+            var panel=new StackPanel { Margin=new Thickness(18) };panel.Children.Add(info);panel.Children.Add(bar);panel.Children.Add(cancel);dlg.Content=panel;
+            bool finished=false;cancel.Click+=(s,a)=>cts.Cancel();dlg.Closing+=(s,a)=>{if(!finished)cts.Cancel();};
+            try
+            {
+                var frame=ActiveBrowser.GetMainFrame();
+                if(frame==null||!frame.IsValid){ShowAppMessage("Không đọc được trang hiện tại.","Đối soát");return;}
+                IsEnabled=false;
+                dlg.Show();
+                info.Text="Đang đặt lại toàn bộ bộ lọc HIS bằng nút X...";
+                var prepare=await frame.EvaluateScriptAsync(ReconcilePrepareHisScript);
+                if(!prepare.Success||prepare.Result==null)
+                {
+                    string jsMessage="";
+                    try { jsMessage=Convert.ToString(prepare.Message); } catch { }
+                    throw new Exception("Không thiết lập được bộ lọc HIS.\nCefSharp: "+(string.IsNullOrWhiteSpace(jsMessage)?"Không có thông tin lỗi JavaScript trả về.":jsMessage));
+                }
+                var prepareInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(prepare.Result));
+                if(!prepareInfo.ContainsKey("ok")||!Convert.ToBoolean(prepareInfo["ok"]))
+                {
+                    var diagnosticData=new Dictionary<string,object>();
+                    foreach(string key in new[]{"visibleControlCount","candidateCount","toolbarButtonCount","toolbarButtons","candidates","semanticCandidates","controls","ctOptionMatches","visibleDropdowns","options","selectedValue","receiptMatches","nameMatches","codeMatches"})
+                        if(prepareInfo.ContainsKey(key))diagnosticData[key]=prepareInfo[key];
+                    string diagnostic=diagnosticData.Count>0?new JavaScriptSerializer(){MaxJsonLength=1024*1024}.Serialize(diagnosticData):"Không có dữ liệu nút trả về từ JavaScript.";
+                    throw new Exception((prepareInfo.ContainsKey("error")?Convert.ToString(prepareInfo["error"]):"Không xác minh được bộ lọc HIS.")+
+                        "\n\nThông tin nút cạnh bộ lọc Tất cả:\n"+diagnostic);
+                }
+                await Task.Delay(700,cts.Token);
+                var resetCheck=await frame.EvaluateScriptAsync(ReconcileVerifyResetScript);
+                if(!resetCheck.Success||resetCheck.Result==null)throw new Exception("Không kiểm tra được trạng thái ba ô tìm kiếm sau khi bấm X.");
+                var resetInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(resetCheck.Result));
+                if(!Convert.ToBoolean(resetInfo["receiptEmpty"])||!Convert.ToBoolean(resetInfo["nameEmpty"])||!Convert.ToBoolean(resetInfo["codeEmpty"]))
+                    throw new Exception("Nút X chưa xóa hết ba ô tìm kiếm sau khi chờ HIS cập nhật.\n"+
+                        "Số phiếu: "+Convert.ToString(resetInfo["receiptValue"])+"\n"+
+                        "Tên bệnh nhân: "+Convert.ToString(resetInfo["nameValue"])+"\n"+
+                        "Mã bệnh nhân: "+Convert.ToString(resetInfo["codeValue"]));
+                // Preserve the previously proven order: select CT first, then click 30 Ngày.
+                info.Text="Đang chọn CT trong Loại dịch vụ...";
+                Dictionary<string,object> selectInfo=null;
+                bool serviceVerified=false;
+                for(int selectAttempt=0;selectAttempt<6;selectAttempt++)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var selectCt=await frame.EvaluateScriptAsync(ReconcileSelectCtAndDaysScript);
+                    if(!selectCt.Success||selectCt.Result==null)throw new Exception("Không thực hiện được lựa chọn CT trong HIS.");
+                    selectInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(selectCt.Result));
+                    if(selectInfo.ContainsKey("serviceOk")&&Convert.ToBoolean(selectInfo["serviceOk"])&&
+                       selectInfo.ContainsKey("dayClicked")&&Convert.ToBoolean(selectInfo["dayClicked"]))
+                    { serviceVerified=true;break; }
+                    if(!selectInfo.ContainsKey("stage"))break;
+                    info.Text=Convert.ToString(selectInfo["stage"])=="opened"?"Đã mở Loại dịch vụ, đang chờ popup...":"Đang xác minh HIS đã chọn CT...";
+                    await Task.Delay(500,cts.Token);
+                }
+                if(!serviceVerified)
+                {
+                    var diagnostic=new JavaScriptSerializer(){MaxJsonLength=1024*1024}.Serialize(selectInfo??new Dictionary<string,object>());
+                    throw new Exception("Không chọn được CT và kích hoạt 30 Ngày. Đã dừng để tránh lấy sai dữ liệu.\n\n"+diagnostic);
+                }
+
+                // Explicitly submit the selected CT + 30-day filters using the
+                // existing uniquely identified HIS Search icon. This is a DOM lookup,
+                // independent of browser zoom, window size, or screen coordinates.
+                info.Text="Đã chọn CT và 30 Ngày. Đang bấm Tìm kiếm để yêu cầu HIS tải lại...";
+                var submit=await frame.EvaluateScriptAsync(ReconcileSubmitDateFilterScript);
+                if(!submit.Success||submit.Result==null)throw new Exception("Không thực hiện được nút Tìm kiếm sau khi chọn 30 Ngày.");
+                var submitInfo=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(submit.Result));
+                if(!submitInfo.ContainsKey("ok")||!Convert.ToBoolean(submitInfo["ok"]))
+                    throw new Exception("Không xác định được nút Tìm kiếm HIS sau khi chọn 30 Ngày. "+
+                        new JavaScriptSerializer().Serialize(submitInfo));
+                await Task.Delay(250,cts.Token);
+
+                // HIS tải nối tiếp: trang đầu có thể vẫn chỉ gồm các chỉ định hôm nay.
+                // Chờ request do chính thao tác 30 Ngày hoàn tất, không đòi ngày cũ xuất hiện
+                // trước khi cuộn vì các dòng cũ chỉ được HIS nạp ở các lượt cuộn tiếp theo.
+                info.Text="Đã chọn CT và bấm 30 Ngày. Đang chờ HIS hoàn tất yêu cầu tải...";
+                bool requestStarted=false,requestCompleted=false;
+                int netStarted=0,netPending=0,netFinished=0,netFailed=0,quietPolls=0;
+                string lastUrl="";
+                // The HIS may keep unrelated/spurious loading elements visible after its
+                // data requests have completed. Only tracked fetch/XHR activity is used
+                // for this gate. A short safety timeout prevents an indefinite wait.
+                for(int waitAttempt=0;waitAttempt<40;waitAttempt++)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var fresh=await frame.EvaluateScriptAsync(@"(function(){
+                      var n=window.__sohen30Net||{};
+                      return JSON.stringify({online:navigator.onLine!==false,started:n.started||0,pending:n.pending||0,finished:n.finished||0,failed:n.failed||0,lastUrl:n.lastUrl||'',lastStatus:n.lastStatus||0});
+                    })()");
+                    if(!fresh.Success||fresh.Result==null)throw new Exception("Không kiểm tra được request HIS sau khi chọn 30 Ngày.");
+                    var state=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Convert.ToString(fresh.Result));
+                    if(!Convert.ToBoolean(state["online"]))throw new Exception("HIS ngoại tuyến. Đã dừng để không dùng dữ liệu cũ.");
+                    netStarted=Convert.ToInt32(state["started"]);netPending=Convert.ToInt32(state["pending"]);
+                    netFinished=Convert.ToInt32(state["finished"]);netFailed=Convert.ToInt32(state["failed"]);
+                    lastUrl=Convert.ToString(state["lastUrl"]);
+                    if(netStarted>0)requestStarted=true;
+                    if(requestStarted&&netPending==0)quietPolls++;else quietPolls=0;
+                    info.Text="Đang chờ HIS tải dữ liệu 30 ngày: "+netFinished+" request hoàn tất, "+
+                        netPending+" đang chạy, "+netFailed+" lỗi... ("+(waitAttempt+1)+"/40)";
+                    if(requestStarted&&quietPolls>=4){requestCompleted=true;break;}
+                    await Task.Delay(500,cts.Token);
+                }
+                if(!requestCompleted)
+                    throw new Exception("Chưa xác nhận được HIS hoàn tất yêu cầu tải sau khi bấm 30 Ngày. "+
+                        "Request bắt đầu: "+netStarted+", hoàn tất: "+netFinished+", đang chạy: "+netPending+
+                        ", lỗi: "+netFailed+". URL cuối: "+lastUrl+". Đã dừng, chưa cuộn và chưa thu thập.");
+                info.Text="HIS đã hoàn tất request sau khi chọn 30 Ngày. Bắt đầu cuộn để tải các trang nối tiếp...";
+                info.Text="Đã áp dụng bộ lọc Loại dịch vụ CT và 30 ngày. Đang chuẩn bị cuộn danh sách...";
+                await Task.Delay(500,cts.Token);
+                info.Text="Đang đưa thanh cuộn về đầu danh sách...";
+                var reset=await frame.EvaluateScriptAsync(ReconcileResetScrollScript);
+                if(!reset.Success)throw new Exception("Không thể đưa thanh cuộn về đầu danh sách.");
+                await Task.Delay(350,cts.Token);
+
+                var serializer=new JavaScriptSerializer();
+                var collected=new Dictionary<string,Dictionary<string,object>>(StringComparer.OrdinalIgnoreCase);
+                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;int noMovePasses=0;double lastBottomHeight=-1;int lastBottomRows=-1;int lastCollected=-1;int lastFooterTotal=-1;
+                while(passes<240)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var scan=await frame.EvaluateScriptAsync(HospitalScanScript);
+                    if(!scan.Success||scan.Result==null)throw new Exception("Không đọc được dữ liệu HIS: "+scan.Message);
+                    var payload=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(scan.Result));
+                    if(payload.ContainsKey("error"))throw new Exception(Convert.ToString(payload["error"]));
+                    var rows=payload.ContainsKey("rows")?payload["rows"] as System.Collections.ArrayList:null;
+                    if(rows!=null)foreach(var item in rows)
+                    {
+                        var d=item as Dictionary<string,object>;if(d==null)continue;
+                        string receipt=GetScanValue(d,"receiptCode"),patient=GetScanValue(d,"patientCode");
+                        if(string.IsNullOrWhiteSpace(receipt)||string.IsNullOrWhiteSpace(patient))continue;
+                        string key=patient.Trim()+"|"+receipt.Trim();if(!collected.ContainsKey(key))collected.Add(key,d);
+                    }
+                    var mr=await frame.EvaluateScriptAsync(ReconcileScrollScript);
+                    if(!mr.Success||mr.Result==null)throw new Exception("Không xác định được vùng cuộn HIS.");
+                    var meta=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(mr.Result));
+                    passes++;
+                    int domRows=meta.ContainsKey("rowCount")?Convert.ToInt32(meta["rowCount"]):0;
+                    int footerTotal=meta.ContainsKey("total")&&meta["total"]!=null?Convert.ToInt32(meta["total"]):-1;
+                    double full=meta.ContainsKey("full")?Convert.ToDouble(meta["full"]):0;
+                    bool atBottom=meta.ContainsKey("atBottom")&&Convert.ToBoolean(meta["atBottom"]);
+                    info.Text="Đang cuộn và thu thập danh sách HIS: "+collected.Count+" dòng.\nĐang kích hoạt tải nối tiếp...";
+                    // HIS footer is authoritative only after it reports "All N rows loaded".
+                    // When every one of those N rows has been collected, no more scroll nudges
+                    // are needed; stop immediately instead of waiting for a fragile bottom state.
+                    if(footerTotal>=0 && collected.Count==footerTotal)
+                    {
+                        reachedBottom=true;
+                        lastFooterTotal=footerTotal;
+                        break;
+                    }
+                    if(atBottom)
+                    {
+                        bool unchanged=stableBottomPasses>0&&Math.Abs(full-lastBottomHeight)<=2&&domRows==lastBottomRows&&collected.Count==lastCollected&&footerTotal==lastFooterTotal;
+                        stableBottomPasses=unchanged?stableBottomPasses+1:0;
+                        lastBottomHeight=full;lastBottomRows=domRows;lastCollected=collected.Count;lastFooterTotal=footerTotal;
+                        if(stableBottomPasses>=5){reachedBottom=true;break;}
+                        // Critical: reaching the current bottom is not completion.
+                        // Nudge the scroll container so HIS's infinite-scroll handler requests the next page.
+                        await frame.EvaluateScriptAsync(ReconcileNudgeBottomScript);
+                        await Task.Delay(1000,cts.Token);
+                        continue;
+                    }
+                    stableBottomPasses=0;
+                    var adv=await frame.EvaluateScriptAsync(ReconcileAdvanceScript);
+                    if(!adv.Success||adv.Result==null)throw new Exception("Không thực hiện được thao tác cuộn HIS.");
+                    if(!Convert.ToBoolean(adv.Result))
+                    {
+                        noMovePasses++;
+                        if(noMovePasses>=8)throw new Exception("Không cuộn được vùng danh sách HIS sau 8 lần thử. Đã dừng để tránh chạy vô hạn. Hãy gửi ảnh thông báo lỗi để kiểm tra đúng vùng cuộn.");
+                        await Task.Delay(700,cts.Token);
+                        continue;
+                    }
+                    noMovePasses=0;
+                    await Task.Delay(650,cts.Token);
+                }
+                if(!reachedBottom)throw new Exception("Đã vượt quá giới hạn cuộn mà chưa xác nhận đến cuối danh sách HIS. Không thực hiện đối soát số lượng.");
+                int? expected=null;int stableTotalPolls=0;int? previousTotal=null;
+                for(int waitAttempt=0;waitAttempt<30;waitAttempt++)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var footer=await frame.EvaluateScriptAsync(ReconcileFreshDataCheckScript);
+                    if(!footer.Success||footer.Result==null)throw new Exception("Không đọc được thông báo tổng số ca sau khi cuộn hết HIS.");
+                    var footerInfo=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(footer.Result));
+                    if(!Convert.ToBoolean(footerInfo["online"]))throw new Exception("HIS mất kết nối trong khi cuộn danh sách.");
+                    object totalValue;int parsed;
+                    if(footerInfo.TryGetValue("total",out totalValue)&&totalValue!=null&&int.TryParse(Convert.ToString(totalValue),out parsed)&&parsed>=0)
+                    {
+                        if(previousTotal.HasValue&&previousTotal.Value==parsed)stableTotalPolls++;
+                        else stableTotalPolls=1;
+                        previousTotal=parsed;
+                        if(stableTotalPolls>=2){expected=parsed;break;}
+                    }
+                    info.Text="Đã cuộn hết danh sách. Đang chờ HIS hiển thị tổng số ca... ("+(waitAttempt+1)+"/30)";
+                    await Task.Delay(700,cts.Token);
+                }
+                if(!expected.HasValue)throw new Exception("Đã cuộn hết danh sách nhưng HIS chưa hiển thị tổng số ca ổn định. Không thể xác minh số lượng.");
+                cts.Token.ThrowIfCancellationRequested();
+                var results=new List<HospitalScanRow>();int number=0;
+                foreach(var d in collected.Values)
+                {
+                    var row=new HospitalScanRow {
+                        RowNumber=++number,
+                        ReceiptCode=GetScanValue(d,"receiptCode"),
+                        PatientCode=GetScanValue(d,"patientCode"),
+                        PatientName=GetScanValue(d,"patientName"),
+                        Age=GetScanValue(d,"age"),
+                        Department=GetScanValue(d,"department"),
+                        InjectionStatus=DetectInjectionStatus(GetScanValue(d,"serviceName")),
+                        OrderedAt=GetScanValue(d,"orderedAt"),
+                        ServiceName=GetScanValue(d,"serviceName"),
+                        Room=GetScanValue(d,"room"),
+                        Status="ĐÃ THU THẬP"
+                    };
+                    results.Add(row);
+                }
+                finished=true;dlg.Close();
+                if(results.Count==0){ShowAppMessage("Không thu thập được dòng chỉ định hợp lệ.","Danh sách CT 30 Ngày");return;}
+                ShowCollectedHisList(results,expected.HasValue?expected.Value:(int?)null,reachedBottom);
+
+            }
+            catch(OperationCanceledException){finished=true;dlg.Close();ShowAppMessage("Đã hủy tải danh sách. Kết quả thu thập dở dang không được sử dụng.","Đối soát");}
+            catch(Exception ex){finished=true;dlg.Close();ShowAppMessage("Lỗi khi tải danh sách CT 30 Ngày.\n\n"+ex.Message,"Tải danh sách CT",MessageBoxButton.OK,MessageBoxImage.Error);}
+            finally{IsEnabled=true;cts.Dispose();}
+        }
+
+        private void ShowCollectedHisList(List<HospitalScanRow> rows, int? hisTotal, bool reachedBottom)
+        {
+            var window = new Window { Title="Danh sách CT 30 Ngày", Width=1250, Height=680, MinWidth=900, MinHeight=480,
+                Owner=this, WindowStartupLocation=WindowStartupLocation.CenterOwner, Background=System.Windows.Media.Brushes.White };
+            var root = new DockPanel { Margin=new Thickness(12) };
+            string countText = hisTotal.HasValue
+                ? (rows.Count==hisTotal.Value ? "Đã thu thập đủ " + rows.Count + " dòng theo tổng HIS báo." : "HIS báo " + hisTotal.Value + " dòng, đã thu thập " + rows.Count + " dòng.")
+                : "Đã thu thập " + rows.Count + " dòng. HIS chưa cung cấp tổng số dòng để xác minh.";
+            var summary = new TextBlock { Text=countText + (reachedBottom ? " Đã đến cuối danh sách." : " Chưa xác nhận đến cuối danh sách."),
+                TextWrapping=TextWrapping.Wrap, Margin=new Thickness(0,0,0,10), Foreground=System.Windows.Media.Brushes.DarkSlateGray };
+            DockPanel.SetDock(summary,Dock.Top); root.Children.Add(summary);
+            var grid = new DataGrid { ItemsSource=rows, AutoGenerateColumns=false, IsReadOnly=true, CanUserAddRows=false,
+                CanUserDeleteRows=false, HeadersVisibility=DataGridHeadersVisibility.Column, SelectionMode=DataGridSelectionMode.Single };
+            grid.Columns.Add(new DataGridTextColumn { Header="STT", Binding=new System.Windows.Data.Binding("RowNumber"), Width=55 });
+            grid.Columns.Add(new DataGridTextColumn { Header="Số phiếu", Binding=new System.Windows.Data.Binding("ReceiptCode"), Width=135 });
+            grid.Columns.Add(new DataGridTextColumn { Header="Mã BN", Binding=new System.Windows.Data.Binding("PatientCode"), Width=110 });
+            grid.Columns.Add(new DataGridTextColumn { Header="Tên bệnh nhân", Binding=new System.Windows.Data.Binding("PatientName"), Width=160 });
+            grid.Columns.Add(new DataGridTextColumn { Header="Tuổi", Binding=new System.Windows.Data.Binding("Age"), Width=55 });
+            grid.Columns.Add(new DataGridTextColumn { Header="Khoa/phòng", Binding=new System.Windows.Data.Binding("Department"), Width=135 });
+            grid.Columns.Add(new DataGridTextColumn { Header="Thời gian chỉ định", Binding=new System.Windows.Data.Binding("OrderedAt"), Width=140 });
+            grid.Columns.Add(new DataGridTextColumn { Header="Tiêm cản quang", Binding=new System.Windows.Data.Binding("InjectionStatus"), Width=110 });
+            var service = new DataGridTextColumn { Header="Dịch vụ (toàn bộ)", Binding=new System.Windows.Data.Binding("ServiceName"), Width=300 };
+            service.ElementStyle = new Style(typeof(TextBlock));
+            service.ElementStyle.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+            service.ElementStyle.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding("ServiceName")));
+            grid.Columns.Add(service);
+            var close = new Button { Content="Đóng", Width=90, Height=38, Padding=new Thickness(12,6,12,6), Margin=new Thickness(0,10,0,0), HorizontalAlignment=HorizontalAlignment.Right };
+            close.Click += (s,e)=>window.Close();
+            DockPanel.SetDock(close,Dock.Bottom); root.Children.Add(close); root.Children.Add(grid); window.Content=root; window.ShowDialog();
+        }
+
         private async void ScanHospitalList_Click(object sender, RoutedEventArgs e)
         {
             if (!_cloudReady || string.IsNullOrWhiteSpace(_selectedCloudOrganizationId))
