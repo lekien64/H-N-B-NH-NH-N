@@ -2764,11 +2764,14 @@ private const string ReconcileFreshDataCheckScript = @"
                     string receipt = GetScanValue(d, "receiptCode");
                     string patient = GetScanValue(d, "patientCode");
                     if (string.IsNullOrWhiteSpace(receipt) || string.IsNullOrWhiteSpace(patient)) continue;
-                    var match = Database.FindLatestAppointment(patient, receipt, _selectedCloudOrganizationId);
+                    // HIS chỉ trả về các chỉ định chưa tiếp nhận. Khi quét, chỉ cần
+                    // xác định có lịch "Đã hẹn" còn hiệu lực hay không; lịch sử đã trả
+                    // không phải là một trạng thái kết quả của lượt quét này.
+                    var match = Database.FindActiveAppointment(patient, receipt, _selectedCloudOrganizationId);
                     var r = new HospitalScanRow { ReceiptCode=receipt, PatientCode=patient,
                         PatientName=GetScanValue(d,"patientName"), Age=GetScanValue(d,"age"), Department=GetScanValue(d,"department"),
                         InjectionStatus=DetectInjectionStatus(GetScanValue(d,"serviceName")), OrderedAt=GetScanValue(d,"orderedAt"), ServiceName=GetScanValue(d,"serviceName"), Room=GetScanValue(d,"room") };
-                    if (match != null) { r.Status = match.Status == "Đã hẹn" ? "ĐÃ CÓ LỊCH" : "ĐÃ TRẢ HẸN"; r.ExistingAppointmentId=match.Id; r.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy"); r.ExistingShift=match.Shift; }
+                    if (match != null) { r.Status = "ĐÃ CÓ LỊCH"; r.ExistingAppointmentId=match.Id; r.ExistingAppointmentDate=match.AppointmentDate.ToString("dd/MM/yyyy"); r.ExistingShift=match.Shift; }
                     else r.Status="CHƯA CÓ LỊCH";
                     results.Add(r);
                 }
