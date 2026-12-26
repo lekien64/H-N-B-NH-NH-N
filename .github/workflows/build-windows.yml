@@ -8,6 +8,7 @@ on:
       - feature/v0.2-cefsharp-browser
       - feature/restore-merge
       - feature/internet-multimachine
+      - experiment/his-reconcile-internet-clean
 
 jobs:
   build:
