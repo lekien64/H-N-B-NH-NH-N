@@ -2584,7 +2584,7 @@ private const string ReconcileFreshDataCheckScript = @"
 
                 var serializer=new JavaScriptSerializer();
                 var collected=new Dictionary<string,Dictionary<string,object>>(StringComparer.OrdinalIgnoreCase);
-                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;int noMovePasses=0;double lastBottomHeight=-1;int lastBottomRows=-1;int lastCollected=-1;int lastFooterTotal=-1;
+                bool reachedBottom=false;int passes=0;int stableBottomPasses=0;int noMovePasses=0;int bottomNudgeAttempts=0;double lastBottomHeight=-1;int lastBottomRows=-1;int lastCollected=-1;int lastFooterTotal=-1;
                 while(passes<240)
                 {
                     cts.Token.ThrowIfCancellationRequested();
@@ -2623,11 +2623,48 @@ private const string ReconcileFreshDataCheckScript = @"
                         bool unchanged=stableBottomPasses>0&&Math.Abs(full-lastBottomHeight)<=2&&domRows==lastBottomRows&&collected.Count==lastCollected&&footerTotal==lastFooterTotal;
                         stableBottomPasses=unchanged?stableBottomPasses+1:0;
                         lastBottomHeight=full;lastBottomRows=domRows;lastCollected=collected.Count;lastFooterTotal=footerTotal;
-                        if(stableBottomPasses>=5){reachedBottom=true;break;}
-                        // Critical: reaching the current bottom is not completion.
-                        // Nudge the scroll container so HIS's infinite-scroll handler requests the next page.
-                        await frame.EvaluateScriptAsync(ReconcileNudgeBottomScript);
-                        await Task.Delay(1000,cts.Token);
+
+                        // Wait for the request caused by the previous nudge to finish before
+                        // nudging again. Repeated wheel events while a request is pending can
+                        // race the HIS infinite-scroll loader and leave only a partial list.
+                        var netCheck=await frame.EvaluateScriptAsync(@"(function(){var n=window.__sohen30Net||{};return JSON.stringify({pending:n.pending||0,started:n.started||0,finished:n.finished||0,failed:n.failed||0});})()");
+                        if(!netCheck.Success||netCheck.Result==null)throw new Exception("Không kiểm tra được trạng thái tải nối tiếp của HIS.");
+                        var netState=serializer.Deserialize<Dictionary<string,object>>(Convert.ToString(netCheck.Result));
+                        int pending=Convert.ToInt32(netState["pending"]);
+                        int failed=Convert.ToInt32(netState["failed"]);
+                        if(pending>0)
+                        {
+                            stableBottomPasses=0;
+                            info.Text="HIS đang tải trang tiếp theo. Đã thu thập "+collected.Count+" dòng, đang chờ request hoàn tất...";
+                            await Task.Delay(900,cts.Token);
+                            continue;
+                        }
+                        if(failed>0)throw new Exception("HIS có request tải danh sách bị lỗi. Đã dừng để không sử dụng dữ liệu chưa đầy đủ.");
+
+                        // Do not send repeated scroll/wheel events on every poll.
+                        // Retry only after the current bottom remains unchanged for a while.
+                        if(stableBottomPasses>=8)
+                        {
+                            if(footerTotal>=0&&collected.Count==footerTotal)
+                            { reachedBottom=true;break; }
+                            if(bottomNudgeAttempts>=4)
+                                throw new Exception("Danh sách HIS chưa tải đủ sau 4 lần kích hoạt tải nối tiếp. HIS báo "+(footerTotal>=0?footerTotal.ToString():"không rõ")+" dòng, phần mềm mới thu thập "+collected.Count+" dòng. Đã dừng, không hiển thị kết quả thiếu.");
+                            bottomNudgeAttempts++;
+                            stableBottomPasses=0;
+                            info.Text="HIS chưa tải đủ. Đang thử kích hoạt tải nối tiếp lần "+bottomNudgeAttempts+" / 4...";
+                            await frame.EvaluateScriptAsync(ReconcileNudgeBottomScript);
+                            await Task.Delay(1200,cts.Token);
+                            continue;
+                        }
+
+                        // First nudge at this bottom position only. Further nudges are
+                        // gated by the stable-bottom retry counter above.
+                        if(bottomNudgeAttempts==0)
+                        {
+                            bottomNudgeAttempts=1;
+                            await frame.EvaluateScriptAsync(ReconcileNudgeBottomScript);
+                        }
+                        await Task.Delay(900,cts.Token);
                         continue;
                     }
                     stableBottomPasses=0;
