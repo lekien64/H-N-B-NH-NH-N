@@ -2665,11 +2665,10 @@ private const string ReconcileFreshDataCheckScript = @"
                 }
                 if(!expected.HasValue)throw new Exception("Đã cuộn hết danh sách nhưng HIS chưa hiển thị tổng số ca ổn định. Không thể xác minh số lượng.");
                 cts.Token.ThrowIfCancellationRequested();
-                var results=new List<HospitalScanRow>();int number=0;
+                var results=new List<HospitalScanRow>();
                 foreach(var d in collected.Values)
                 {
                     var row=new HospitalScanRow {
-                        RowNumber=++number,
                         ReceiptCode=GetScanValue(d,"receiptCode"),
                         PatientCode=GetScanValue(d,"patientCode"),
                         PatientName=GetScanValue(d,"patientName"),
@@ -2706,7 +2705,6 @@ private const string ReconcileFreshDataCheckScript = @"
             DockPanel.SetDock(summary,Dock.Top); root.Children.Add(summary);
             var grid = new DataGrid { ItemsSource=rows, AutoGenerateColumns=false, IsReadOnly=true, CanUserAddRows=false,
                 CanUserDeleteRows=false, HeadersVisibility=DataGridHeadersVisibility.Column, SelectionMode=DataGridSelectionMode.Single };
-            grid.Columns.Add(new DataGridTextColumn { Header="STT", Binding=new System.Windows.Data.Binding("RowNumber"), Width=55 });
             grid.Columns.Add(new DataGridTextColumn { Header="Số phiếu", Binding=new System.Windows.Data.Binding("ReceiptCode"), Width=135 });
             grid.Columns.Add(new DataGridTextColumn { Header="Mã BN", Binding=new System.Windows.Data.Binding("PatientCode"), Width=110 });
             grid.Columns.Add(new DataGridTextColumn { Header="Tên bệnh nhân", Binding=new System.Windows.Data.Binding("PatientName"), Width=160 });
